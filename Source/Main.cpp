@@ -68,6 +68,7 @@ public:
     }
 };
 constexpr int PitchCount=12, MaxOctaves=11, MaxNotes=132, EffectCount=12;
+constexpr std::array<int,EffectCount> SavedEffectIds{{0,1,2,3,6,7,8,9,10,11,12,13}};
 const std::array<const char*,12> notes{"Do","Do#","Ré","Ré#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"};
 static juce::String noteLabel(int i){return juce::String(notes[(size_t)(i%12)])+juce::String(3+i/12);}
 struct VideoState {
@@ -779,7 +780,7 @@ private:
                 float ny = ((float)y + 0.5f) / (float)height - 0.5f;
                 float tx = (nx * cs + ny * sn) / zoom;
                 float ty = (-nx * sn + ny * cs) / zoom;
-                if(fx[6] > 0.0f) {
+                if(fx[8] > 0.0f) {
                     const float mirroredX = -tx;
                     tx = tx * (1.0f - fx[8]) + mirroredX * fx[8];
                 }
@@ -805,7 +806,7 @@ private:
                     const float grey = 0.299f*r + 0.587f*g + 0.114f*b;
                     r += (grey-r)*fx[0]; g += (grey-g)*fx[0]; b += (grey-b)*fx[0];
                 }
-                if(fx[8] > 0.0f) {
+                if(fx[6] > 0.0f) {
                     auto colour = juce::Colour((juce::uint8)juce::jlimit(0.0f,255.0f,r),
                                                (juce::uint8)juce::jlimit(0.0f,255.0f,g),
                                                (juce::uint8)juce::jlimit(0.0f,255.0f,b));
@@ -848,7 +849,7 @@ private:
                     { const juce::ScopedLock effectLock(state->lock); stutter = state->effectValues[3]; }
                     if (stutter > 0.005f) {
                         const int elapsedFrames = (int)((double)elapsedMs * FrameRate / 1000.0);
-                        const int segmentFrames = juce::jmax(2, 12 - (int)std::round(stutter * 10.0f));
+                        const int segmentFrames = juce::jmax(1, juce::jmin((int)clip.frames.size(), 12 - (int)std::round(stutter * 10.0f)));
                         const int cycleFrames = juce::jmax(segmentFrames,
                             (int)std::round((double)FrameRate / (1.0 + stutter * 11.0)));
                         wanted = (elapsedFrames % cycleFrames) % segmentFrames;
@@ -1508,9 +1509,8 @@ public:
             box->setColour(juce::ComboBox::arrowColourId,juce::Colour(0xff39ff14));
         }
         addAndMakeVisible(inputLabel);addAndMakeVisible(outputLabel);addAndMakeVisible(inputBox);addAndMakeVisible(outputBox);addAndMakeVisible(refresh);
-        static const int savedEffectIds[EffectCount] = {0,1,2,3,6,7,8,9,10,11,12,13};
         for(int i=0;i<EffectCount;++i)
-            state->effectCC[(size_t)i] = settings->getIntValue("effectCC"+juce::String(savedEffectIds[i]),-1);
+            state->effectCC[(size_t)i] = settings->getIntValue("effectCC"+juce::String(SavedEffectIds[(size_t)i]),-1);
         static const char* effectNames[EffectCount] = {
             "Noir et blanc","Glitch visuel","Pixelisation","Stutter",
             "Décalage RGB","VHS / Scanlines","Changement de teinte","Rotation",
@@ -1706,7 +1706,7 @@ private:
         {
             const juce::ScopedLock sl(state->lock);
             for(int i=0;i<EffectCount;++i) {
-                const auto key="effectCC"+juce::String(i);
+                const auto key="effectCC"+juce::String(SavedEffectIds[(size_t)i]);
                 const int cc=state->effectCC[(size_t)i];
                 if(settings->getIntValue(key,-1)!=cc) {
                     settings->setValue(key,cc);
@@ -2122,7 +2122,7 @@ public:
 };
 class App final : public juce::JUCEApplication {
 public:
-    const juce::String getApplicationName() override{return "MIDI Player 3.0";}
+    const juce::String getApplicationName() override{return "MIDI Player 3.5";}
     const juce::String getApplicationVersion() override{return "3.5.0";}
     bool moreThanOneInstanceAllowed() override{return false;}
     void initialise(const juce::String&) override {window=std::make_unique<MainWindow>();window->setVisible(true);window->toFront(true);}
