@@ -598,7 +598,6 @@ public:
         if (position >= reader->lengthInSamples)
             playing = false;
     }
-
 private:
     juce::CriticalSection lock;
     std::unique_ptr<juce::AudioFormatReader> reader;
@@ -1198,7 +1197,6 @@ public:
         audioSourcePlayer.setSource(&audioMixer);
         audioDeviceManager.addAudioCallback(&audioSourcePlayer);
         clipPlayer.setVisible(false);
-
         juce::Component::SafePointer<VideoOutputView> safe(this);
         {
             const juce::ScopedLock sl(state->lock);
@@ -1549,7 +1547,7 @@ public:
             box->setColour(juce::ComboBox::outlineColourId,juce::Colour(0xff39ff14).withAlpha(0.8f));
             box->setColour(juce::ComboBox::arrowColourId,juce::Colour(0xff39ff14));
         }
-        addAndMakeVisible(inputLabel);addAndMakeVisible(outputLabel);addAndMakeVisible(inputBox);addAndMakeVisible(outputBox);addAndMakeVisible(refresh);
+        addAndMakeVisible(inputLabel);addAndMakeVisible(outputLabel);addAndMakeVisible(inputBox);addAndMakeVisible(outputBox);addAndMakeVisible(refresh);addAndMakeVisible(detectionMode);
         for(int i=0;i<EffectCount;++i)
             state->effectCC[(size_t)i] = settings->getIntValue("effectCC"+juce::String(SavedEffectIds[(size_t)i]),-1);
         static const char* effectNames[EffectCount] = {
@@ -1797,8 +1795,7 @@ private:
         if(!source.existsAsFile()){videoStatus.setText("Charge une vidéo avant l'analyse audio.",juce::dontSendNotification);return;}
         const int generation=++waveformGeneration;
         const int sensitivity=juce::jlimit(1,3,detectionSensitivity.getSelectedId());
-        const int mode=juce::jlimit(1,3,detectionMode.getSelectedId());
-        const auto analysisRange=timeline.getAnalysisRange();
+        const int mode=juce::jlimit(1,3,detectionMode.getSelectedId());        const auto analysisRange=timeline.getAnalysisRange();
         if(assignMarkers){autoMarkerButton.setEnabled(false);videoStatus.setText("Analyse des attaques audio en cours...",juce::dontSendNotification);}
         juce::Component::SafePointer<MainView> safe(this);
         waveformJobs.addJob(new WaveformJob(source,sensitivity,mode,analysisRange.first,analysisRange.second,
