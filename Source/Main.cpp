@@ -19,7 +19,7 @@ public:
     static juce::Colour neon() { return juce::Colour(0xff39ff14); }
     static juce::Colour white() { return juce::Colour(0xfff4fff2); }
     static juce::Font uiFont(float height, int style = juce::Font::plain) {
-        return juce::Font(juce::FontOptions(juce::String("Segoe UI"), height, style));
+        return juce::Font(juce::FontOptions(juce::String("Bahnschrift"), height, style));
     }
 
     ReadableLookAndFeel() {
@@ -67,7 +67,7 @@ public:
         g.drawRoundedRectangle(bounds, 5.0f, 1.1f);
     }
 };
-constexpr int PitchCount=12, MaxOctaves=11, MaxNotes=132, EffectCount=15;
+constexpr int PitchCount=12, MaxOctaves=11, MaxNotes=132, EffectCount=12;
 const std::array<const char*,12> notes{"Do","Do#","Ré","Ré#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"};
 static juce::String noteLabel(int i){return juce::String(notes[(size_t)(i%12)])+juce::String(3+i/12);}
 struct VideoState {
@@ -763,27 +763,27 @@ private:
         juce::Image::BitmapData dst(output, juce::Image::BitmapData::writeOnly);
         juce::Random random((juce::int64)juce::Time::getMillisecondCounter() + (juce::int64)displayedFrame * 7919);
         const int pixelBlock = 1 + (int)std::round(fx[2] * 23.0f);
-        const int rgbShift = (int)std::round(fx[6] * 12.0f);
-        const int glitchShift = (int)std::round(fx[1] * 48.0f);
-        const float angle = fx[9] * juce::MathConstants<float>::twoPi;
+        const int rgbShift = (int)std::round(fx[4] * 12.0f);
+        const int glitchShift = (int)std::round(fx[1] * juce::jmin(180.0f, (float)width * 0.35f));
+        const float angle = fx[7] * juce::MathConstants<float>::twoPi;
         const float cs = std::cos(angle), sn = std::sin(angle);
-        const float zoom = 1.0f + fx[12] * 1.5f;
-        const int kaleidoSegments = 2 + (int)std::round(fx[11] * 10.0f);
+        const float zoom = 1.0f + fx[10] * 1.5f;
+        const int kaleidoSegments = 2 + (int)std::round(fx[9] * 10.0f);
         const float kaleidoWedge = juce::MathConstants<float>::twoPi / (float)kaleidoSegments;
         for(int y=0;y<height;++y) {
             const bool scanline = (y % 3) == 0;
-            const int stripOffset = (glitchShift > 0 && random.nextFloat() < fx[1] * 0.035f)
+            const int stripOffset = (glitchShift > 0 && random.nextFloat() < fx[1] * 0.22f)
                                   ? random.nextInt(juce::Range<int>(-glitchShift,glitchShift+1)) : 0;
             for(int x=0;x<width;++x) {
                 float nx = ((float)x + 0.5f) / (float)width - 0.5f;
                 float ny = ((float)y + 0.5f) / (float)height - 0.5f;
                 float tx = (nx * cs + ny * sn) / zoom;
                 float ty = (-nx * sn + ny * cs) / zoom;
-                if(fx[10] > 0.0f) {
+                if(fx[6] > 0.0f) {
                     const float mirroredX = -tx;
-                    tx = tx * (1.0f - fx[10]) + mirroredX * fx[10];
+                    tx = tx * (1.0f - fx[8]) + mirroredX * fx[8];
                 }
-                if(fx[11] > 0.0f) {
+                if(fx[9] > 0.0f) {
                     const float radius = std::sqrt(tx*tx + ty*ty);
                     float theta = std::atan2(ty, tx);
                     theta = std::fmod(theta + juce::MathConstants<float>::twoPi, kaleidoWedge);
@@ -809,40 +809,24 @@ private:
                     auto colour = juce::Colour((juce::uint8)juce::jlimit(0.0f,255.0f,r),
                                                (juce::uint8)juce::jlimit(0.0f,255.0f,g),
                                                (juce::uint8)juce::jlimit(0.0f,255.0f,b));
-                    const float hue = std::fmod(colour.getHue() + fx[8], 1.0f);
+                    const float hue = std::fmod(colour.getHue() + fx[6], 1.0f);
                     colour = juce::Colour::fromHSV(hue, colour.getSaturation(), colour.getBrightness(), 1.0f);
                     r = (float)colour.getRed(); g = (float)colour.getGreen(); b = (float)colour.getBlue();
                 }
                 const float luminance = 0.299f*r + 0.587f*g + 0.114f*b;
-                const float saturation = 1.0f + fx[13] * 2.0f;
+                const float saturation = 1.0f + fx[11] * 2.0f;
                 r = luminance + (r-luminance)*saturation;
                 g = luminance + (g-luminance)*saturation;
                 b = luminance + (b-luminance)*saturation;
-                const float contrast = 1.0f + fx[5] * 2.2f;
-                r = (r-127.5f)*contrast+127.5f;
-                g = (g-127.5f)*contrast+127.5f;
-                b = (b-127.5f)*contrast+127.5f;
-                if(fx[14] > 0.0f) {
-                    const float threshold = 255.0f * (0.25f + 0.5f * (1.0f-fx[14]));
-                    if(r > threshold) r = r*(1.0f-fx[14]) + (255.0f-r)*fx[14];
-                    if(g > threshold) g = g*(1.0f-fx[14]) + (255.0f-g)*fx[14];
-                    if(b > threshold) b = b*(1.0f-fx[14]) + (255.0f-b)*fx[14];
-                }
-                if(fx[7] > 0.0f) {
-                    const float lineGain = scanline ? (1.0f - fx[7]*0.55f) : 1.0f;
-                    const float noise = (random.nextFloat()-0.5f)*fx[7]*55.0f;
+                if(fx[5] > 0.0f) {
+                    const float lineGain = scanline ? (1.0f - fx[5]*0.55f) : 1.0f;
+                    const float noise = (random.nextFloat()-0.5f)*fx[5]*55.0f;
                     r = r*lineGain+noise; g = g*lineGain+noise; b = b*lineGain+noise;
                 }
                 dst.setPixelColour(x,y,juce::Colour((juce::uint8)juce::jlimit(0.0f,255.0f,r),
                     (juce::uint8)juce::jlimit(0.0f,255.0f,g),
                     (juce::uint8)juce::jlimit(0.0f,255.0f,b),base.getAlpha()));
             }
-        }
-        if(fx[4] > 0.01f) {
-            const int reduction = juce::jlimit(1,8,1+(int)std::round(fx[4]*7.0f));
-            auto softened = output.rescaled(juce::jmax(1,width/reduction),juce::jmax(1,height/reduction),
-                                            juce::Graphics::mediumResamplingQuality);
-            output = softened.rescaled(width,height,juce::Graphics::mediumResamplingQuality);
         }
         return output;
     }
@@ -862,8 +846,13 @@ private:
                         (int) ((double) elapsedMs * FrameRate / 1000.0));
                     float stutter = 0.0f;
                     { const juce::ScopedLock effectLock(state->lock); stutter = state->effectValues[3]; }
-                    const int frameStep = 1 + (int)std::round(stutter * 9.0f);
-                    wanted = (wanted / frameStep) * frameStep;
+                    if (stutter > 0.005f) {
+                        const int elapsedFrames = (int)((double)elapsedMs * FrameRate / 1000.0);
+                        const int segmentFrames = juce::jmax(2, 12 - (int)std::round(stutter * 10.0f));
+                        const int cycleFrames = juce::jmax(segmentFrames,
+                            (int)std::round((double)FrameRate / (1.0 + stutter * 11.0)));
+                        wanted = (elapsedFrames % cycleFrames) % segmentFrames;
+                    }
                     if (wanted < (int) clip.frames.size() && wanted != displayedFrame) {
                         const auto& next = clip.frames[(size_t) wanted];
                         if (next.isValid()) { currentImage = next; displayedFrame = wanted; changed = true; }
@@ -1501,12 +1490,12 @@ public:
         timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
         addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);
-        addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
+        addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
         saveProject.setButtonText("Enregistrer");saveProject.onClick=[this]{saveProjectAction();};
         saveAsProject.setButtonText("Enregistrer sous");saveAsProject.onClick=[this]{chooseProjectToSave();};
-        for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&openVideo,&play,&addMarker,&eraseMarker,&autoMarkerButton,&refresh,&outputButton,&audioOutputButton,&preloadClipButton,&preloadAllButton}) {
+        for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&openVideo,&play,&pause,&stop,&addMarker,&eraseMarker,&autoMarkerButton,&refresh,&outputButton,&audioOutputButton,&preloadClipButton,&preloadAllButton}) {
             b->setColour(juce::TextButton::buttonColourId,juce::Colour(0xff101610));
             b->setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff39ff14).withAlpha(0.22f));
             b->setColour(juce::TextButton::textColourOffId,juce::Colour(0xfff4fff2));
@@ -1519,12 +1508,13 @@ public:
             box->setColour(juce::ComboBox::arrowColourId,juce::Colour(0xff39ff14));
         }
         addAndMakeVisible(inputLabel);addAndMakeVisible(outputLabel);addAndMakeVisible(inputBox);addAndMakeVisible(outputBox);addAndMakeVisible(refresh);
+        static const int savedEffectIds[EffectCount] = {0,1,2,3,6,7,8,9,10,11,12,13};
         for(int i=0;i<EffectCount;++i)
-            state->effectCC[(size_t)i] = settings->getIntValue("effectCC"+juce::String(i),-1);
+            state->effectCC[(size_t)i] = settings->getIntValue("effectCC"+juce::String(savedEffectIds[i]),-1);
         static const char* effectNames[EffectCount] = {
-            "Noir et blanc","Glitch visuel","Pixelisation","Saccades temporelles","Flou",
-            "Contraste","Décalage RGB","VHS / Scanlines","Changement de teinte","Rotation",
-            "Miroir","Kaléidoscope","Zoom","Saturation","Solarisation"
+            "Noir et blanc","Glitch visuel","Pixelisation","Stutter",
+            "Décalage RGB","VHS / Scanlines","Changement de teinte","Rotation",
+            "Miroir","Kaléidoscope","Zoom","Saturation"
         };
         for(int i=0;i<EffectCount;++i) {
             addAndMakeVisible(effectNameLabels[(size_t)i]);
@@ -1551,7 +1541,9 @@ public:
          localMuteButton.setButtonText("Mute audio désactivé");localMuteButton.setClickingTogglesState(true);
         localMuteButton.onClick=[this]{const bool muted=localMuteButton.getToggleState();localMuteButton.setButtonText(muted?"Mute audio activé":"Mute audio désactivé");if(outputWindow)outputWindow->setOutputMuted(muted);};
         openVideo.setButtonText("Ouvrir une vidéo");openVideo.onClick=[this]{chooseVideo();};
-        play.setButtonText("Lire / Pause");play.onClick=[this]{ensureOutputWindow();if(outputWindow->isVideoPlaying()){outputWindow->pauseVideo();videoStatus.setText("Lecture en pause",juce::dontSendNotification);}else{outputWindow->setVisible(true);outputWindow->toFront(true);auto result=outputWindow->playVideo();videoStatus.setText(result,juce::dontSendNotification);}};
+        play.setButtonText("PLAY");play.onClick=[this]{ensureOutputWindow();outputWindow->setVisible(true);outputWindow->toFront(true);auto result=outputWindow->playVideo();videoStatus.setText(result,juce::dontSendNotification);};
+         pause.setButtonText("PAUSE");pause.onClick=[this]{if(outputWindow){outputWindow->pauseVideo();videoStatus.setText("Lecture en pause",juce::dontSendNotification);}};
+         stop.setButtonText("STOP");stop.onClick=[this]{if(outputWindow){outputWindow->stopVideo();videoStatus.setText("Lecture arrêtée",juce::dontSendNotification);}};
         addMarker.setButtonText("Ajouter un repère à la position");addMarker.onClick=[this]{addCurrentMarker();};
         autoMarkerButton.setButtonText("Détection automatique");autoMarkerButton.onClick=[this]{startWaveformAnalysis(true);};
         detectionSensitivity.addItem("Faible",1);detectionSensitivity.addItem("Moyenne",2);detectionSensitivity.addItem("Élevée",3);
@@ -1621,7 +1613,7 @@ public:
         g.fillAll(juce::Colour(0xff050705));
         g.setColour(juce::Colour(0xff39ff14));
         g.setFont(ReadableLookAndFeel::uiFont(22.0f, juce::Font::bold));
-        g.drawText("MIDI PLAYER 3.0",24,12,getWidth()-48,30,juce::Justification::centredLeft);
+        g.drawText("MIDI PLAYER 3.5",24,12,getWidth()-48,30,juce::Justification::centredLeft);
         g.setColour(juce::Colour(0xfff4fff2));
         g.setFont(ReadableLookAndFeel::uiFont(13.0f));
         g.drawText("Départ Do3 | Les notes sont affichées à gauche de chaque piste. Teste un marqueur avant de le précharger.",24,42,getWidth()-48,22,juce::Justification::centredLeft);
@@ -1629,8 +1621,8 @@ public:
     void setWaveformData(std::vector<float> p) { timeline.setWaveform(std::move(p)); }
     void updateEffectControlText() {
         static const char* shortNames[EffectCount] = {
-            "N&B","Glitch","Pixels","Stutter","Flou","Contraste","RGB","VHS",
-            "Teinte","Rotation","Miroir","Kaleido","Zoom","Saturation","Solarisation"
+            "N&B","Glitch","Pixels","Stutter","RGB","VHS",
+            "Teinte","Rotation","Miroir","Kaleido","Zoom","Saturation"
         };
         const juce::ScopedLock sl(state->lock);
         for(int i=0;i<EffectCount;++i) {
@@ -1669,17 +1661,23 @@ public:
         auto top=a.removeFromTop(260);
         auto fxArea=top.removeFromRight(760).reduced(8);
         auto left=top.removeFromLeft(250);videoStatus.setBounds(left.removeFromTop(44));localMuteButton.setBounds(left.removeFromTop(32));noteReleaseButton.setBounds(left.removeFromTop(32));fadeDurationChoice.setBounds(left.removeFromTop(32));auto controls=top.reduced(12,0);
-        openVideo.setBounds(controls.removeFromTop(36));controls.removeFromTop(8);play.setBounds(controls.removeFromTop(34));controls.removeFromTop(8);
+        openVideo.setBounds(controls.removeFromTop(34));controls.removeFromTop(5);
+         auto transport=controls.removeFromTop(32);
+         const int transportWidth=transport.getWidth()/3;
+         play.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
+         pause.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
+         stop.setBounds(transport.reduced(2,0));
+         controls.removeFromTop(5);
         inputLabel.setBounds(controls.removeFromTop(20));inputBox.setBounds(controls.removeFromTop(28));controls.removeFromTop(5);
         outputLabel.setBounds(controls.removeFromTop(20));outputBox.setBounds(controls.removeFromTop(28));refresh.setBounds(controls.removeFromTop(30));audioOutputButton.setBounds(controls.removeFromTop(44));
         fxArea.removeFromTop(4);
         for(int i=0;i<EffectCount;++i) {
-            const int col=i%4, row=i/4;
-            auto cell=fxArea.withX(fxArea.getX()+col*(fxArea.getWidth()/4))
-                            .withY(fxArea.getY()+row*(fxArea.getHeight()/2))
-                            .withWidth(fxArea.getWidth()/4-6).withHeight(fxArea.getHeight()/2-6);
-            effectNameLabels[(size_t)i].setBounds(cell.removeFromTop(28));
-            effectLearnButtons[(size_t)i].setBounds(cell.removeFromTop(34));
+            const int col=i%3, row=i/3;
+            auto cell=fxArea.withX(fxArea.getX()+col*(fxArea.getWidth()/3))
+                            .withY(fxArea.getY()+row*(fxArea.getHeight()/4))
+                            .withWidth(fxArea.getWidth()/3-6).withHeight(fxArea.getHeight()/4-3);
+            effectNameLabels[(size_t)i].setBounds(cell.removeFromTop(22));
+            effectLearnButtons[(size_t)i].setBounds(cell.removeFromTop(28));
         }
         a.removeFromTop(8);auto timelineHead=a.removeFromTop(32);addMarker.setBounds(timelineHead.removeFromLeft(220));timelineHead.removeFromLeft(8);eraseMarker.setBounds(timelineHead.removeFromLeft(160));timelineHead.removeFromLeft(8);autoMarkerButton.setBounds(timelineHead.removeFromLeft(170));timelineHead.removeFromLeft(6);detectionSensitivity.setBounds(timelineHead.removeFromLeft(105));timelineHead.removeFromLeft(8);noteChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);octaveChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);clipDurationChoice.setBounds(timelineHead.removeFromLeft(95));timelineHead.removeFromLeft(8);preloadClipButton.setBounds(timelineHead.removeFromLeft(190));timelineHead.removeFromLeft(6);preloadAllButton.setBounds(timelineHead.removeFromLeft(190));
         a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);preloadProgressBar.setBounds(preloadRow.removeFromLeft(250));preloadRow.removeFromLeft(10);preloadStatusLabel.setBounds(preloadRow);
@@ -2114,18 +2112,18 @@ private:
     std::array<juce::Label,EffectCount> effectNameLabels;
     std::array<juce::TextButton,EffectCount> effectLearnButtons;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
-    juce::TextButton openVideo,play,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,noteReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionSensitivity,fadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
+    juce::TextButton openVideo,play,pause,stop,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,noteReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionSensitivity,fadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
 };
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow():DocumentWindow("MIDI Player 3.0",juce::Colour(0xff050705),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MainView(),true);setResizable(true,true);if(auto* display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())setBounds(display->userArea);else centreWithSize(1920,1080);}
+    MainWindow():DocumentWindow("MIDI Player 3.5",juce::Colour(0xff050705),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MainView(),true);setResizable(true,true);if(auto* display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())setBounds(display->userArea);else centreWithSize(1920,1080);}
     void closeButtonPressed() override {juce::JUCEApplication::getInstance()->systemRequestedQuit();}
 };
 class App final : public juce::JUCEApplication {
 public:
     const juce::String getApplicationName() override{return "MIDI Player 3.0";}
-    const juce::String getApplicationVersion() override{return "3.0.0";}
+    const juce::String getApplicationVersion() override{return "3.5.0";}
     bool moreThanOneInstanceAllowed() override{return false;}
     void initialise(const juce::String&) override {window=std::make_unique<MainWindow>();window->setVisible(true);window->toFront(true);}
     void shutdown() override {window.reset();}
