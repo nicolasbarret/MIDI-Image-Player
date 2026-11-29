@@ -345,10 +345,11 @@ public:
     explicit PinnedWaveform(MarkerTimeline& t):timeline(t){}
     void paint(juce::Graphics& g) override {timeline.paintPinnedWaveform(g,getLocalBounds().reduced(2));}
     void mouseDown(const juce::MouseEvent& e) override {
-        if(e.mods.isShiftDown()){selecting=true;timeline.beginPinnedSelection(e.position.x,(float)getWidth());}
-        else timeline.seekPinned(e.position.x,(float)getWidth());
+        const float x=e.position.x-8.0f,width=juce::jmax(1.0f,(float)getWidth()-16.0f);
+        if(e.mods.isShiftDown()){selecting=true;timeline.beginPinnedSelection(x,width);}
+        else timeline.seekPinned(x,width);
     }
-    void mouseDrag(const juce::MouseEvent& e) override {if(selecting)timeline.dragPinnedSelection(e.position.x,(float)getWidth());}
+    void mouseDrag(const juce::MouseEvent& e) override {if(selecting)timeline.dragPinnedSelection(e.position.x-8.0f,juce::jmax(1.0f,(float)getWidth()-16.0f));}
     void mouseUp(const juce::MouseEvent&) override {if(selecting){selecting=false;timeline.endPinnedSelection();}}
 private:
     MarkerTimeline& timeline;bool selecting=false;
@@ -775,7 +776,7 @@ private:
     juce::Image applyVideoEffects(const juce::Image& input, const std::array<float,EffectCount>& fx)
     {
         bool active = false;
-        for(float v : fx) if(v > 0.005f) { active = true; break; }
+        for(size_t i=0;i<fx.size();++i) if(i!=9 && fx[i] > 0.005f) { active = true; break; }
         if(!active || !input.isValid()) return input;
 
         juce::Image source = input;
@@ -1639,7 +1640,7 @@ public:
         g.setFont(ReadableLookAndFeel::uiFont(13.0f));
         g.drawText("Départ Do3 | Les notes sont affichées à gauche de chaque piste. Teste un marqueur avant de le précharger.",24,42,getWidth()-48,22,juce::Justification::centredLeft);
     }
-    void setWaveformData(std::vector<float> p) { timeline.setWaveform(std::move(p)); }
+    void setWaveformData(std::vector<float> p) { timeline.setWaveform(std::move(p)); pinnedWaveform.repaint(); }
     void updateEffectControlText() {
         static const char* shortNames[EffectCount] = {
             "N&B","Glitch","Pixels","Stutter","RGB","VHS",
@@ -1723,6 +1724,7 @@ private:
             }
             if(duration>0.0 && timelineDurationNeedsUpdate(duration)){lastTimelineDuration=duration;timeline.setDuration(duration);}
             timeline.repaint();
+            pinnedWaveform.repaint();
         }
         bool effectMappingChanged=false;
         {
