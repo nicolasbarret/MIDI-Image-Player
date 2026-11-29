@@ -756,8 +756,8 @@ public:
                 const int count=(int)ghosts.size();
                 for(int i=0;i<count;++i) {
                     const auto& ghost=ghosts[(size_t)i];if(!ghost.isValid())continue;
-                    const float age=(float)(i+1)/(float)(count+1);
-                    g.setOpacity(fx[9]*0.42f*(1.0f-age*0.62f));
+                    const float age=(float)(count-i)/(float)(count+1);
+                    g.setOpacity(fx[9]*0.62f*(1.0f-age*0.65f));
                     g.drawImageWithin(ghost,0,0,getWidth(),getHeight(),juce::RectanglePlacement::centred);
                 }
                 g.setOpacity(1.0f);
@@ -1724,8 +1724,8 @@ private:
             }
             if(duration>0.0 && timelineDurationNeedsUpdate(duration)){lastTimelineDuration=duration;timeline.setDuration(duration);}
             timeline.repaint();
-            pinnedWaveform.repaint();
         }
+        pinnedWaveform.repaint();
         bool effectMappingChanged=false;
         {
             const juce::ScopedLock sl(state->lock);
