@@ -71,6 +71,16 @@ constexpr int PitchCount=12, MaxOctaves=11, MaxNotes=132, EffectCount=12;
 constexpr std::array<int,EffectCount> SavedEffectIds{{0,1,2,3,6,7,8,9,10,11,12,13}};
 const std::array<const char*,12> notes{"Do","Do#","Ré","Ré#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"};
 static juce::String noteLabel(int i){return juce::String(notes[(size_t)(i%12)])+juce::String(3+i/12);}
+class MidiLearnButton final : public juce::TextButton {
+public:
+    using juce::TextButton::TextButton;
+    std::function<void()> rightClicked;
+    void mouseDown(const juce::MouseEvent& e) override {
+        if(e.mods.isRightButtonDown()) { if(rightClicked) rightClicked(); return; }
+        juce::TextButton::mouseDown(e);
+    }
+};
+
 struct VideoState {
     juce::CriticalSection lock;
     juce::File file;
@@ -172,17 +182,59 @@ public:
     void setAnalysisRange(double a,double b){analysisStart=juce::jlimit(0.0,duration,a);analysisEnd=juce::jlimit(0.0,duration,b);if(analysisEnd<analysisStart)std::swap(analysisStart,analysisEnd);repaint();}
     std::pair<double,double> getAnalysisRange() const {return {analysisStart,analysisEnd<0.0?duration:analysisEnd};}
     void setDuration(double d){duration=juce::jmax(0.01,d);analysisStart=0.0;analysisEnd=-1.0;selectingAnalysis=false;viewStart=juce::jlimit(0.0,juce::jmax(0.0,d-visibleDuration()),viewStart);repaint();}
-    int requiredHeight() const { int n=1; { const juce::ScopedLock sl(state->lock); n=state->octaveCount*PitchCount; } return 25+n*22+118; }
+    int requiredHeight() const { int n=1; { const juce::ScopedLock sl(state->lock); n=state->octaveCount*PitchCount; } return 25+n*22+5; }
     void refreshHeight(){setSize(getWidth(),requiredHeight());repaint();}
     void setWaveform(std::vector<float> peaks){waveform=std::move(peaks);repaint();}
+    void paintPinnedWaveform(juce::Graphics& g,juce::Rectangle<int> bounds) const {
+        auto r=bounds.toFloat(); const float left=8.0f,right=8.0f;
+        g.setColour(juce::Colour(0xff090d09));g.fillRoundedRectangle(r,4.0f);
+        if(!waveform.empty()) {
+            const double first=juce::jlimit(0.0,1.0,viewStart/duration);
+            const double last=juce::jlimit(0.0,1.0,(viewStart+visibleDuration())/duration);
+            const size_t begin=juce::jmin(waveform.size()-1,(size_t)(first*waveform.size()));
+            const size_t finish=juce::jmax(begin+1,juce::jmin(waveform.size(),(size_t)std::ceil(last*waveform.size())));
+            const int pixels=juce::jmax(1,(int)(r.getWidth()-left-right));
+            const float mid=r.getCentreY(),half=r.getHeight()*0.40f;
+            g.setColour(juce::Colour(0xff39ff14).withAlpha(0.92f));
+            for(int px=0;px<pixels;++px) {
+                const size_t a=begin+(size_t)(((juce::int64)px*(finish-begin))/pixels);
+                const size_t b=juce::jmax(a+1,begin+(size_t)(((juce::int64)(px+1)*(finish-begin))/pixels));
+                float peak=0.0f;for(size_t i=a;i<juce::jmin(finish,b);++i)peak=juce::jmax(peak,waveform[i]);
+                const float h=juce::jlimit(1.0f,half,peak*half);g.drawVerticalLine((int)(left+px),mid-h,mid+h);
+            }
+        } else {
+            g.setColour(juce::Colours::white.withAlpha(0.45f));g.setFont(ReadableLookAndFeel::uiFont(12.0f));
+            g.drawText("Forme d'onde audio en attente",bounds,juce::Justification::centred);
+        }
+        if(analysisEnd>=0.0) {
+            const float x1=left+(float)((analysisStart-viewStart)/visibleDuration())*(r.getWidth()-left-right);
+            const float x2=left+(float)((analysisEnd-viewStart)/visibleDuration())*(r.getWidth()-left-right);
+            g.setColour(juce::Colour(0xff39ff14).withAlpha(0.18f));
+            g.fillRect(juce::Rectangle<float>(juce::jmin(x1,x2),r.getY(),std::abs(x2-x1),r.getHeight()));
+        }
+        double playhead=0.0;{const juce::ScopedLock sl(state->lock);playhead=state->playhead;}
+        const float playX=left+(float)((playhead-viewStart)/visibleDuration())*(r.getWidth()-left-right);
+        g.setColour(juce::Colour(0xfff4fff2).withAlpha(0.9f));g.drawLine(playX,r.getY(),playX,r.getBottom(),1.4f);
+    }
+    void seekPinned(float x,float width) {
+        const double t=xToTime(x,0.0f,width);{const juce::ScopedLock sl(state->lock);state->playhead=t;}
+        if(seeked)seeked(t);repaint();
+    }
+    void beginPinnedSelection(float x,float width){selectingAnalysis=true;analysisStart=xToTime(x,0.0f,width);analysisEnd=analysisStart;repaint();}
+    void dragPinnedSelection(float x,float width){if(selectingAnalysis){analysisEnd=xToTime(x,0.0f,width);repaint();}}
+    void endPinnedSelection(){
+        if(!selectingAnalysis)return;selectingAnalysis=false;
+        if(std::abs(analysisEnd-analysisStart)<0.02)analysisEnd=-1.0;
+        else if(analysisEnd<analysisStart)std::swap(analysisStart,analysisEnd);
+        if(analysisRangeChanged&&analysisEnd>=0.0)analysisRangeChanged(analysisStart,analysisEnd);repaint();
+    }
     void setEraseMode(bool enabled){eraseMode=enabled;setMouseCursor(enabled?juce::MouseCursor::CrosshairCursor:juce::MouseCursor::PointingHandCursor);repaint();}
     void paint(juce::Graphics& g) override {
         g.fillAll(juce::Colour(0xff050705));
         auto r=getLocalBounds().toFloat(); float left=78.0f, right=12.0f, top=25.0f;
         g.setColour(juce::Colour(0xffb8ffad)); g.setFont(ReadableLookAndFeel::uiFont(12.0f));
         g.drawText("Zoom x"+juce::String(zoom,1)+"   |   Molette : zoom   |   Maj + molette : déplacement",48,2,(int)r.getWidth()-60,19,juce::Justification::centredLeft);
-        const float waveH=112.0f;
-        const float trackArea=r.getHeight()-top-waveH-5.0f;
+        const float trackArea=r.getHeight()-top-5.0f;
         int activeNotes=1;
         { const juce::ScopedLock sl(state->lock); activeNotes=state->octaveCount*PitchCount; }
         float trackH=trackArea/(float)juce::jmax(1,activeNotes);
@@ -201,65 +253,16 @@ public:
                 g.drawLine(x,y+trackH-5,x,y+trackH-1,1.0f);
             }
         }
-        const float waveY=top+trackArea+5.0f;
-        g.setColour(juce::Colour(0xff090d09));
-        g.fillRoundedRectangle(left,waveY,r.getWidth()-left-right,waveH-2.0f,4.0f);
-        if(analysisEnd>=0.0) {
-            const float x1=timeToX(analysisStart,left,r.getWidth()-left-right);
-            const float x2=timeToX(analysisEnd,left,r.getWidth()-left-right);
-            g.setColour(juce::Colour(0xff39ff14).withAlpha(0.18f));
-            g.fillRect(juce::Rectangle<float>(juce::jmin(x1,x2),waveY, std::abs(x2-x1),waveH-2.0f));
-            g.setColour(juce::Colour(0xffb8ffad).withAlpha(0.95f));
-            g.drawVerticalLine((int)x1,waveY,waveY+waveH-2.0f);
-            g.drawVerticalLine((int)x2,waveY,waveY+waveH-2.0f);
-        }
-        g.setColour(juce::Colour(0xff39ff14).withAlpha(0.92f));
-        if(!waveform.empty()) {
-            const float mid=waveY+(waveH-2.0f)*0.5f;
-            const float half=(waveH-18.0f)*0.5f;
-            const double first=juce::jlimit(0.0,1.0,viewStart/duration);
-            const double last=juce::jlimit(0.0,1.0,(viewStart+visibleDuration())/duration);
-            const size_t begin=juce::jmin(waveform.size()-1,(size_t)(first*waveform.size()));
-            const size_t finish=juce::jmax(begin+1,juce::jmin(waveform.size(),(size_t)std::ceil(last*waveform.size())));
-            const int pixels=juce::jmax(1,(int)(r.getWidth()-left-right));
-            for(int px=0;px<pixels;++px) {
-                const size_t a=begin+(size_t)(((juce::int64)px*(finish-begin))/pixels);
-                const size_t b=juce::jmax(a+1,begin+(size_t)(((juce::int64)(px+1)*(finish-begin))/pixels));
-                float peak=0.0f;
-                for(size_t i=a;i<juce::jmin(finish,b);++i) peak=juce::jmax(peak,waveform[i]);
-                const float h=juce::jlimit(1.0f,half,peak*half);
-                g.drawVerticalLine((int)(left+px),mid-h,mid+h);
-            }
-        } else {
-            g.setColour(juce::Colours::white.withAlpha(0.45f));
-            g.drawText("Forme d'onde audio en attente", (int)left,(int)waveY,(int)(r.getWidth()-left-right),(int)waveH,juce::Justification::centred);
-        }
         g.setColour(juce::Colour(0xfff4fff2).withAlpha(0.85f));
-        float px=timeToX(state->playhead,left,r.getWidth()-left-right);
-        g.drawLine(px,top,px,waveY+waveH-2.0f,1.3f);
+        const float px=timeToX(state->playhead,left,r.getWidth()-left-right);
+        g.drawLine(px,top,px,top+trackArea,1.3f);
     }
     void mouseDown(const juce::MouseEvent& e) override {
         auto r=getLocalBounds().toFloat(); float left=78.0f,right=12.0f,top=25.0f;
-        const float waveH=112.0f;
-        const float trackArea=r.getHeight()-top-waveH-5.0f;
+        const float trackArea=r.getHeight()-top-5.0f;
         int activeNotes=1; { const juce::ScopedLock sl(state->lock); activeNotes=state->octaveCount*PitchCount; }
         float th=trackArea/(float)juce::jmax(1,activeNotes);
         float x=e.position.x; double clicked=xToTime(x,left,r.getWidth()-left-right);
-        if(e.position.y>=top+trackArea) {
-            clicked=juce::jlimit(0.0,duration,clicked);
-            if(e.mods.isShiftDown()) {
-                selectingAnalysis=true;
-                analysisStart=clicked;
-                analysisEnd=clicked;
-                repaint();
-                return;
-            }
-            clicked=juce::jlimit(0.0,duration,clicked);
-            {const juce::ScopedLock sl(state->lock);state->playhead=clicked;}
-            if(seeked)seeked(clicked);
-            repaint();
-            return;
-        }
         int row=juce::jlimit(0,activeNotes-1,(int)((e.position.y-top)/th));
         dragRow=row; dragIndex=-1; double best=visibleDuration()*8.0/juce::jmax(1.0f,r.getWidth()-90.0f);
         {const juce::ScopedLock sl(state->lock);auto& v=state->markers[(size_t)row];
@@ -335,6 +338,20 @@ private:
         repaint();
     }
     std::shared_ptr<VideoState> state;double duration=60.0,zoom=1.0,viewStart=0.0;bool dragging=false,eraseMode=false;int dragRow=-1,dragIndex=-1;std::vector<float> waveform;
+};
+
+class PinnedWaveform final : public juce::Component {
+public:
+    explicit PinnedWaveform(MarkerTimeline& t):timeline(t){}
+    void paint(juce::Graphics& g) override {timeline.paintPinnedWaveform(g,getLocalBounds().reduced(2));}
+    void mouseDown(const juce::MouseEvent& e) override {
+        if(e.mods.isShiftDown()){selecting=true;timeline.beginPinnedSelection(e.position.x,(float)getWidth());}
+        else timeline.seekPinned(e.position.x,(float)getWidth());
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {if(selecting)timeline.dragPinnedSelection(e.position.x,(float)getWidth());}
+    void mouseUp(const juce::MouseEvent&) override {if(selecting){selecting=false;timeline.endPinnedSelection();}}
+private:
+    MarkerTimeline& timeline;bool selecting=false;
 };
 
 class WaveformJob final : public juce::ThreadPoolJob {
@@ -663,6 +680,7 @@ public:
             pausedElapsedMs = 0;
             displayedFrame = 0;
             currentImage = clip.frames.front();
+            echoHistory.clear();
         }
         repaint();
         return true;
@@ -728,20 +746,23 @@ public:
     void paint(juce::Graphics& g) override
     {
         g.fillAll(juce::Colours::black);
-        juce::Image image;
-        {
-            const juce::ScopedLock sl(lock);
-            image = currentImage;
-        }
-        if (image.isValid()) {
+        juce::Image image;std::deque<juce::Image> ghosts;
+        {const juce::ScopedLock sl(lock);image=currentImage;ghosts=echoHistory;}
+        if(image.isValid()) {
             std::array<float,EffectCount> fx{};
-            {
-                const juce::ScopedLock sl(state->lock);
-                fx = state->effectValues;
+            {const juce::ScopedLock sl(state->lock);fx=state->effectValues;}
+            if(fx[9]>0.005f&&!ghosts.empty()) {
+                const int count=(int)ghosts.size();
+                for(int i=0;i<count;++i) {
+                    const auto& ghost=ghosts[(size_t)i];if(!ghost.isValid())continue;
+                    const float age=(float)(i+1)/(float)(count+1);
+                    g.setOpacity(fx[9]*0.42f*(1.0f-age*0.62f));
+                    g.drawImageWithin(ghost,0,0,getWidth(),getHeight(),juce::RectanglePlacement::centred);
+                }
+                g.setOpacity(1.0f);
             }
-            image = applyVideoEffects(image, fx);
-            g.drawImageWithin(image, 0, 0, getWidth(), getHeight(),
-                              juce::RectanglePlacement::centred);
+            image=applyVideoEffects(image,fx);
+            g.drawImageWithin(image,0,0,getWidth(),getHeight(),juce::RectanglePlacement::centred);
         }
         float alpha = 0.0f;
         { const juce::ScopedLock sl(lock); if (fading) alpha = juce::jlimit(0.0f, 1.0f, (float)(juce::Time::getMillisecondCounter()-fadeStartMs)/(float)juce::jmax(1,fadeDurationMs)); }
@@ -769,8 +790,6 @@ private:
         const float angle = fx[7] * juce::MathConstants<float>::twoPi;
         const float cs = std::cos(angle), sn = std::sin(angle);
         const float zoom = 1.0f + fx[10] * 1.5f;
-        const int kaleidoSegments = 2 + (int)std::round(fx[9] * 10.0f);
-        const float kaleidoWedge = juce::MathConstants<float>::twoPi / (float)kaleidoSegments;
         for(int y=0;y<height;++y) {
             const bool scanline = (y % 3) == 0;
             const int stripOffset = (glitchShift > 0 && random.nextFloat() < fx[1] * 0.32f)
@@ -783,14 +802,6 @@ private:
                 if(fx[8] > 0.0f) {
                     const float mirroredX = -tx;
                     tx = tx * (1.0f - fx[8]) + mirroredX * fx[8];
-                }
-                if(fx[9] > 0.0f) {
-                    const float radius = std::sqrt(tx*tx + ty*ty);
-                    float theta = std::atan2(ty, tx);
-                    theta = std::fmod(theta + juce::MathConstants<float>::twoPi, kaleidoWedge);
-                    if(theta > kaleidoWedge * 0.5f) theta = kaleidoWedge - theta;
-                    tx = std::cos(theta) * radius;
-                    ty = std::sin(theta) * radius;
                 }
                 int sx = (int)std::round((tx + 0.5f) * (float)width - 0.5f);
                 int sy = (int)std::round((ty + 0.5f) * (float)height - 0.5f);
@@ -856,7 +867,10 @@ private:
                     }
                     if (wanted < (int) clip.frames.size() && wanted != displayedFrame) {
                         const auto& next = clip.frames[(size_t) wanted];
-                        if (next.isValid()) { currentImage = next; displayedFrame = wanted; changed = true; }
+                        if(next.isValid()) {
+                            if(currentImage.isValid()){echoHistory.push_back(currentImage);while(echoHistory.size()>4)echoHistory.pop_front();}
+                            currentImage=next;displayedFrame=wanted;changed=true;
+                        }
                     }
                     if (elapsedMs >= (std::uint32_t) (clipDuration * 1000.0)) playing = false;
                 }
@@ -870,6 +884,7 @@ private:
     mutable juce::CriticalSection lock;
     PreparedClipArray clips;
     juce::Image currentImage;
+    std::deque<juce::Image> echoHistory;
     int activeClip = -1;
     int displayedFrame = -1;
     bool playing = false;
@@ -1481,14 +1496,14 @@ public:
 
 class MainView final : public juce::Component, private juce::Timer {
 public:
-    MainView():state(std::make_shared<VideoState>()),router(state),timeline(state){
+    MainView():state(std::make_shared<VideoState>()),router(state),timeline(state),pinnedWaveform(timeline){
         juce::PropertiesFile::Options o;o.applicationName="MIDI Video Player";o.filenameSuffix="settings";o.folderName="MIDI Video Player";
         settings=std::make_unique<juce::PropertiesFile>(o);
         auto path=settings->getValue("video");
         clipDuration = juce::jlimit(0.2, 8.0, settings->getDoubleValue("clipDuration", 2.0));
         for(int i=0;i<MaxNotes;++i){auto key="markers"+juce::String(i);state->markers[(size_t)i]=parseMarkers(settings->getValue(key));}
         state->octaveCount=juce::jlimit(1,MaxOctaves,settings->getIntValue("octaveCount",1));
-        timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
+        timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(timelineViewport); addAndMakeVisible(pinnedWaveform); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
         addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);
         addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
@@ -1514,7 +1529,7 @@ public:
         static const char* effectNames[EffectCount] = {
             "Noir et blanc","Glitch visuel","Pixelisation","Stutter",
             "Décalage RGB","VHS / Scanlines","Changement de teinte","Rotation",
-            "Miroir","Kaléidoscope","Zoom","Saturation"
+            "Miroir","Écho vidéo","Zoom","Saturation"
         };
         for(int i=0;i<EffectCount;++i) {
             addAndMakeVisible(effectNameLabels[(size_t)i]);
@@ -1523,9 +1538,15 @@ public:
             effectNameLabels[(size_t)i].setColour(juce::Label::textColourId,juce::Colour(0xffd8ffd1));
             effectLearnButtons[(size_t)i].setButtonText("Apprendre MIDI");
             effectLearnButtons[(size_t)i].onClick=[this,i] {
-                { const juce::ScopedLock sl(state->lock); state->learnEffect=i; }
+                {const juce::ScopedLock sl(state->lock);state->learnEffect=i;}
                 updateEffectControlText();
-                videoStatus.setText("Tourne le potentiomètre choisi sur le Oxygen Pro 61 pour l'associer à cet effet.",juce::dontSendNotification);
+                videoStatus.setText("Tourne le potentiomètre pour l'associer. Clic droit : désassigner.",juce::dontSendNotification);
+            };
+            effectLearnButtons[(size_t)i].setTooltip("Clic gauche : apprendre un potentiomètre MIDI. Clic droit : supprimer l'assignation.");
+            effectLearnButtons[(size_t)i].rightClicked=[this,i] {
+                {const juce::ScopedLock sl(state->lock);state->effectCC[(size_t)i]=-1;state->effectValues[(size_t)i]=0.0f;if(state->learnEffect==i)state->learnEffect=-1;}
+                settings->setValue("effectCC"+juce::String(SavedEffectIds[(size_t)i]),-1);settings->saveIfNeeded();
+                updateEffectControlText();videoStatus.setText("Assignation MIDI supprimée pour cet effet.",juce::dontSendNotification);
             };
         }
         updateEffectControlText();
@@ -1681,7 +1702,8 @@ public:
         }
         a.removeFromTop(8);auto timelineHead=a.removeFromTop(32);addMarker.setBounds(timelineHead.removeFromLeft(220));timelineHead.removeFromLeft(8);eraseMarker.setBounds(timelineHead.removeFromLeft(160));timelineHead.removeFromLeft(8);autoMarkerButton.setBounds(timelineHead.removeFromLeft(170));timelineHead.removeFromLeft(6);detectionSensitivity.setBounds(timelineHead.removeFromLeft(105));timelineHead.removeFromLeft(8);noteChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);octaveChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);clipDurationChoice.setBounds(timelineHead.removeFromLeft(95));timelineHead.removeFromLeft(8);preloadClipButton.setBounds(timelineHead.removeFromLeft(190));timelineHead.removeFromLeft(6);preloadAllButton.setBounds(timelineHead.removeFromLeft(190));
         a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);preloadProgressBar.setBounds(preloadRow.removeFromLeft(250));preloadRow.removeFromLeft(10);preloadStatusLabel.setBounds(preloadRow);
-        timelineViewport.setBounds(a.removeFromTop(juce::jmax(240,a.getHeight()-48)));timeline.setSize(timelineViewport.getWidth(),timeline.requiredHeight());a.removeFromTop(8);
+        a.removeFromTop(5);pinnedWaveform.setBounds(a.removeFromTop(78));
+        a.removeFromTop(5);timelineViewport.setBounds(a.removeFromTop(juce::jmax(180,a.getHeight()-48)));timeline.setSize(timelineViewport.getWidth(),timeline.requiredHeight());a.removeFromTop(8);
         outputButton.setBounds(a.removeFromTop(38).withWidth(250));
     }
 private:
@@ -2095,7 +2117,7 @@ private:
         auto si=settings->getValue("input"),so=settings->getValue("output");for(int i=0;i<ins.size();++i)if(ins.getReference(i).identifier==si)inputBox.setSelectedId(i+2,juce::dontSendNotification);for(int i=0;i<outs.size();++i)if(outs.getReference(i).identifier==so)outputBox.setSelectedId(i+2,juce::dontSendNotification);}
     void selectInput(){int i=inputBox.getSelectedId()-2;if(i>=0&&i<ins.size()){auto d=ins.getReference(i);router.openInput(d.identifier);settings->setValue("input",d.identifier);settings->saveIfNeeded();}}
     void selectOutput(){int i=outputBox.getSelectedId()-2;if(i>=0&&i<outs.size()){auto d=outs.getReference(i);router.openOutput(d.identifier);settings->setValue("output",d.identifier);settings->saveIfNeeded();}}
-    std::shared_ptr<VideoState> state;MidiRouter router;MarkerTimeline timeline;juce::Viewport timelineViewport;juce::ThreadPool waveformJobs{1};juce::ThreadPool clipJobs{1};
+    std::shared_ptr<VideoState> state;MidiRouter router;MarkerTimeline timeline;PinnedWaveform pinnedWaveform;juce::Viewport timelineViewport;juce::ThreadPool waveformJobs{1};juce::ThreadPool clipJobs{1};
     std::shared_ptr<ClipPreloadFeedback> preloadFeedback = std::make_shared<ClipPreloadFeedback>();
     double clipDuration = 2.0;
     double preloadProgressValue = 0.0;
@@ -2110,7 +2132,7 @@ private:
     ReadableLookAndFeel readableLookAndFeel;
     juce::TextButton newProject,openProject,saveProject,saveAsProject;
     std::array<juce::Label,EffectCount> effectNameLabels;
-    std::array<juce::TextButton,EffectCount> effectLearnButtons;
+    std::array<MidiLearnButton,EffectCount> effectLearnButtons;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
     juce::TextButton openVideo,play,pause,stop,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,noteReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionSensitivity,fadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
 };
