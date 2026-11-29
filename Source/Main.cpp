@@ -690,6 +690,7 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
             startTimeMs = juce::Time::getMillisecondCounter();
             pausedElapsedMs = 0;
             displayedFrame = 0;
+            ++imageRevision;
             currentImage = clip.frames.front();
             echoHistory.clear();
         }
@@ -712,6 +713,7 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
             fading = false;
             currentImage = juce::Image();
             displayedFrame = -1;
+            ++imageRevision;
         }
         repaint();
     }
@@ -724,6 +726,7 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
         paused = false;
         currentImage = juce::Image();
         displayedFrame = -1;
+        ++imageRevision;
         repaint();
     }
 
@@ -757,8 +760,8 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
     void paint(juce::Graphics& g) override
     {
         g.fillAll(juce::Colours::black);
-        juce::Image image;std::deque<juce::Image> ghosts;
-        {const juce::ScopedLock sl(lock);image=currentImage;ghosts=echoHistory;}
+        juce::Image image;std::deque<juce::Image> ghosts;std::uint64_t revision=0;
+        {const juce::ScopedLock sl(lock);image=currentImage;ghosts=echoHistory;revision=imageRevision;}
         if(image.isValid()) {
             std::array<float,EffectCount> fx{};
             {const juce::ScopedLock sl(state->lock);fx=state->effectValues;}
@@ -772,8 +775,19 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
                 }
                 g.setOpacity(1.0f);
             }
-            image=applyVideoEffects(image,fx);
-            g.drawImageWithin(image,0,0,getWidth(),getHeight(),juce::RectanglePlacement::centred);
+            bool effectParametersChanged=!effectCacheValid;
+            if(!effectParametersChanged) {
+                for(size_t i=0;i<fx.size();++i) {
+                    if(i!=9 && fx[i]!=cachedEffectValues[i]) { effectParametersChanged=true; break; }
+                }
+            }
+            if(!effectCacheValid || revision!=cachedImageRevision || effectParametersChanged) {
+                cachedEffectImage=applyVideoEffects(image,fx);
+                cachedImageRevision=revision;
+                cachedEffectValues=fx;
+                effectCacheValid=true;
+            }
+            g.drawImageWithin(cachedEffectImage,0,0,getWidth(),getHeight(),juce::RectanglePlacement::centred);
         }
         float alpha = 0.0f;
         { const juce::ScopedLock sl(lock); if (fading) alpha = juce::jlimit(0.0f, 1.0f, (float)(juce::Time::getMillisecondCounter()-fadeStartMs)/(float)juce::jmax(1,fadeDurationMs)); }
@@ -880,7 +894,7 @@ private:
                         const auto& next = clip.frames[(size_t) wanted];
                         if(next.isValid()) {
                             if(currentImage.isValid()){echoHistory.push_back(currentImage);while(echoHistory.size()>4)echoHistory.pop_front();}
-                            currentImage=next;displayedFrame=wanted;changed=true;
+                            currentImage=next;displayedFrame=wanted;++imageRevision;changed=true;
                         }
                     }
                     if (elapsedMs >= (std::uint32_t) (clipDuration * 1000.0)) playing = false;
@@ -896,6 +910,11 @@ private:
     PreparedClipArray clips;
     juce::Image currentImage;
     std::deque<juce::Image> echoHistory;
+    std::uint64_t imageRevision = 0;
+    std::uint64_t cachedImageRevision = std::numeric_limits<std::uint64_t>::max();
+    std::array<float,EffectCount> cachedEffectValues{};
+    juce::Image cachedEffectImage;
+    bool effectCacheValid = false;
     int activeClip = -1;
     int displayedFrame = -1;
     bool playing = false;
@@ -1752,7 +1771,7 @@ private:
             if(duration>0.0 && timelineDurationNeedsUpdate(duration)){lastTimelineDuration=duration;timeline.setDuration(duration);}
             timeline.repaint();
         }
-        pinnedWaveform.repaint();
+        // The pinned waveform is static between analysis jobs; repaint it only when its data changes.
         bool effectMappingChanged=false;
         {
             const juce::ScopedLock sl(state->lock);
