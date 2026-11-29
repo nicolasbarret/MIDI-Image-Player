@@ -765,7 +765,7 @@ private:
         juce::Random random((juce::int64)juce::Time::getMillisecondCounter() + (juce::int64)displayedFrame * 7919);
         const int pixelBlock = 1 + (int)std::round(fx[2] * 23.0f);
         const int rgbShift = (int)std::round(fx[4] * 12.0f);
-        const int glitchShift = (int)std::round(fx[1] * juce::jmin(180.0f, (float)width * 0.35f));
+        const int glitchShift = (int)std::round(fx[1] * juce::jmin(360.0f, (float)width * 0.40f));
         const float angle = fx[7] * juce::MathConstants<float>::twoPi;
         const float cs = std::cos(angle), sn = std::sin(angle);
         const float zoom = 1.0f + fx[10] * 1.5f;
@@ -773,7 +773,7 @@ private:
         const float kaleidoWedge = juce::MathConstants<float>::twoPi / (float)kaleidoSegments;
         for(int y=0;y<height;++y) {
             const bool scanline = (y % 3) == 0;
-            const int stripOffset = (glitchShift > 0 && random.nextFloat() < fx[1] * 0.22f)
+            const int stripOffset = (glitchShift > 0 && random.nextFloat() < fx[1] * 0.32f)
                                   ? random.nextInt(juce::Range<int>(-glitchShift,glitchShift+1)) : 0;
             for(int x=0;x<width;++x) {
                 float nx = ((float)x + 0.5f) / (float)width - 0.5f;
