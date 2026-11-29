@@ -1644,7 +1644,7 @@ public:
     void updateEffectControlText() {
         static const char* shortNames[EffectCount] = {
             "N&B","Glitch","Pixels","Stutter","RGB","VHS",
-            "Teinte","Rotation","Miroir","Kaleido","Zoom","Saturation"
+            "Teinte","Rotation","Miroir","Écho","Zoom","Saturation"
         };
         const juce::ScopedLock sl(state->lock);
         for(int i=0;i<EffectCount;++i) {
