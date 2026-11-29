@@ -357,8 +357,8 @@ private:
 
 class WaveformJob final : public juce::ThreadPoolJob {
 public:
-    WaveformJob(juce::File f,int detectionSensitivity,double rangeStart,double rangeEnd,std::function<void(std::vector<float>,std::vector<double>,juce::File)> cb)
-        : ThreadPoolJob("Audio waveform and transient detection"),source(std::move(f)),sensitivity(juce::jlimit(1,3,detectionSensitivity)),analysisStart(juce::jmax(0.0,rangeStart)),analysisEnd(juce::jmax(rangeStart,rangeEnd)),callback(std::move(cb)) {}
+    WaveformJob(juce::File f,int detectionSensitivity,int mode,double rangeStart,double rangeEnd,std::function<void(std::vector<float>,std::vector<double>,juce::File)> cb)
+        : ThreadPoolJob("Audio waveform and transient detection"),source(std::move(f)),sensitivity(juce::jlimit(1,3,detectionSensitivity)),detectionMode(juce::jlimit(1,3,mode)),analysisStart(juce::jmax(0.0,rangeStart)),analysisEnd(juce::jmax(rangeStart,rangeEnd)),callback(std::move(cb)) {}
     JobStatus runJob() override {
         constexpr int WaveformBins=180000,AnalysisSamples=441;
         std::vector<float> peaks(WaveformBins,0.0f),envelope;
@@ -404,18 +404,30 @@ public:
         if(!envelope.empty()){
             float maximum=0.0f;for(float v:envelope)maximum=juce::jmax(maximum,v);
             const float relativeFloor=sensitivity==1?0.20f:(sensitivity==2?0.12f:0.065f);
-            const float riseRatio=sensitivity==1?2.8f:(sensitivity==2?2.0f:1.55f);
             const double minimumGap=sensitivity==1?0.22:(sensitivity==2?0.14:0.085);
             double lastOnset=-minimumGap;
-            for(size_t i=0;i<envelope.size();++i){
-                float previous=0.0f;size_t lookback=juce::jmin((size_t)4,i);
-                for(size_t j=1;j<=lookback;++j)previous+=envelope[i-j];
-                if(lookback>0)previous/=(float)lookback;
-                float level=envelope[i];double time=(double)i*0.01;
+            for(size_t i=1;i+1<envelope.size();++i){
+                const float level=envelope[i];
+                const double time=(double)i*0.01;
                 if(time<analysisStart || time>analysisEnd) continue;
-                float threshold=juce::jmax(maximum*relativeFloor,previous*riseRatio);
-                if(level>=threshold&&level>previous+maximum*0.018f&&time-lastOnset>=minimumGap){
-                    onsets.push_back(time);lastOnset=time;if(onsets.size()>=256)break;
+                bool accept=false;
+                if(detectionMode==1){
+                    float previous=0.0f;size_t lookback=juce::jmin((size_t)4,i);
+                    for(size_t j=1;j<=lookback;++j)previous+=envelope[i-j];
+                    if(lookback>0)previous/=(float)lookback;
+                    const float riseRatio=sensitivity==1?2.8f:(sensitivity==2?2.0f:1.55f);
+                    const float threshold=juce::jmax(maximum*relativeFloor,previous*riseRatio);
+                    accept=level>=threshold&&level>previous+maximum*0.018f;
+                } else {
+                    const float threshold=maximum*(detectionMode==2
+                        ? (sensitivity==1?0.48f:(sensitivity==2?0.32f:0.20f))
+                        : (sensitivity==1?0.24f:(sensitivity==2?0.14f:0.075f)));
+                    const bool peak=level>=envelope[i-1]&&level>envelope[i+1];
+                    const float prominence=level-juce::jmin(envelope[i-1],envelope[i+1]);
+                    accept=peak&&level>=threshold&&prominence>=maximum*(detectionMode==2?0.025f:0.012f);
+                }
+                if(accept&&time-lastOnset>=minimumGap){
+                    onsets.push_back(time);lastOnset=time;if(onsets.size()>=512)break;
                 }
             }
         }
@@ -428,7 +440,7 @@ public:
         return jobHasFinished;
     }
 private:
-    juce::File source;int sensitivity=2;double analysisStart=0.0,analysisEnd=std::numeric_limits<double>::max();
+    juce::File source;int sensitivity=2,detectionMode=1;double analysisStart=0.0,analysisEnd=std::numeric_limits<double>::max();
     std::function<void(std::vector<float>,std::vector<double>,juce::File)> callback;
 };
 
@@ -597,8 +609,7 @@ private:
 };
 
 class ClipFramePlayer final : public juce::Component, private juce::Timer
-{
-public:
+{public:
     explicit ClipFramePlayer(std::shared_ptr<VideoState> s) : state(std::move(s))
     {
         setOpaque(true);
@@ -1197,8 +1208,7 @@ public:
                     safe->triggerAsyncUpdate();
             };
         }
-        startTimerHz(30);
-    }
+        startTimerHz(30);    }
 
     ~VideoOutputView() override
     {
@@ -1254,6 +1264,20 @@ public:
         sourceVideo.stop();
         clipPlayer.stop();
         audioClipSource.stop();
+    }
+
+    void panic()
+    {
+        sourceVideo.stop();
+        clipPlayer.stop();
+        audioClipSource.stop();
+        timelineAudioSource.stop();
+        previewEndMs=0;
+        clipMode=false;
+        sourceVideo.setVisible(true);
+        sourceVideo.setOutputVisible(true);
+        sourceVideo.setPlayPosition(0.0);
+        sourceVideo.setVisible(false);
     }
 
     bool isPlaying() const
@@ -1475,6 +1499,7 @@ public:
     juce::String playVideo() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->play(); return "Fenêtre de sortie vidéo indisponible."; }
     void pauseVideo() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->pause(); }
     void stopVideo() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->stop(); }
+    void panic() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->panic(); }
     bool isVideoPlaying() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->isPlaying(); return false; }
     void seekVideo(double seconds) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->seek(seconds); }
     double videoPosition() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->position(); return 0.0; }
@@ -1507,12 +1532,12 @@ public:
         timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(timelineViewport); addAndMakeVisible(pinnedWaveform); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
         addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);
-        addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
+        addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
         saveProject.setButtonText("Enregistrer");saveProject.onClick=[this]{saveProjectAction();};
         saveAsProject.setButtonText("Enregistrer sous");saveAsProject.onClick=[this]{chooseProjectToSave();};
-        for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&openVideo,&play,&pause,&stop,&addMarker,&eraseMarker,&autoMarkerButton,&refresh,&outputButton,&audioOutputButton,&preloadClipButton,&preloadAllButton}) {
+        for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&openVideo,&play,&pause,&stop,&panicButton,&addMarker,&eraseMarker,&autoMarkerButton,&refresh,&outputButton,&audioOutputButton,&preloadClipButton,&preloadAllButton}) {
             b->setColour(juce::TextButton::buttonColourId,juce::Colour(0xff101610));
             b->setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff39ff14).withAlpha(0.22f));
             b->setColour(juce::TextButton::textColourOffId,juce::Colour(0xfff4fff2));
@@ -1566,8 +1591,11 @@ public:
         play.setButtonText("PLAY");play.onClick=[this]{ensureOutputWindow();outputWindow->setVisible(true);outputWindow->toFront(true);auto result=outputWindow->playVideo();videoStatus.setText(result,juce::dontSendNotification);};
          pause.setButtonText("PAUSE");pause.onClick=[this]{if(outputWindow){outputWindow->pauseVideo();videoStatus.setText("Lecture en pause",juce::dontSendNotification);}};
          stop.setButtonText("STOP");stop.onClick=[this]{if(outputWindow){outputWindow->stopVideo();videoStatus.setText("Lecture arrêtée",juce::dontSendNotification);}};
+        panicButton.setButtonText("PANIC");panicButton.setTooltip("Arrêt immédiat du son, de la vidéo et des déclenchements en attente.");panicButton.onClick=[this]{if(outputWindow)outputWindow->panic();{const juce::ScopedLock sl(state->lock);state->pendingTriggers.clear();state->pendingNoteOffs.clear();}videoStatus.setText("PANIC : son et vidéo arrêtés",juce::dontSendNotification);};
         addMarker.setButtonText("Ajouter un repère à la position");addMarker.onClick=[this]{addCurrentMarker();};
         autoMarkerButton.setButtonText("Détection automatique");autoMarkerButton.onClick=[this]{startWaveformAnalysis(true);};
+        detectionMode.addItem("Début de montée",1);detectionMode.addItem("Pics forts",2);detectionMode.addItem("Notes / syllabes",3);detectionMode.setSelectedId(settings->getIntValue("detectionMode",1),juce::dontSendNotification);
+        detectionMode.onChange=[this]{settings->setValue("detectionMode",detectionMode.getSelectedId());settings->saveIfNeeded();};
         detectionSensitivity.addItem("Faible",1);detectionSensitivity.addItem("Moyenne",2);detectionSensitivity.addItem("Élevée",3);
         detectionSensitivity.setSelectedId(settings->getIntValue("detectionSensitivity",2),juce::dontSendNotification);
         detectionSensitivity.onChange=[this]{settings->setValue("detectionSensitivity",detectionSensitivity.getSelectedId());settings->saveIfNeeded();};
@@ -1685,10 +1713,11 @@ public:
         auto left=top.removeFromLeft(250);videoStatus.setBounds(left.removeFromTop(44));localMuteButton.setBounds(left.removeFromTop(32));noteReleaseButton.setBounds(left.removeFromTop(32));fadeDurationChoice.setBounds(left.removeFromTop(32));auto controls=top.reduced(12,0);
         openVideo.setBounds(controls.removeFromTop(34));controls.removeFromTop(5);
          auto transport=controls.removeFromTop(32);
-         const int transportWidth=transport.getWidth()/3;
+         const int transportWidth=transport.getWidth()/4;
          play.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
          pause.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
-         stop.setBounds(transport.reduced(2,0));
+         stop.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
+         panicButton.setBounds(transport.reduced(2,0));
          controls.removeFromTop(5);
         inputLabel.setBounds(controls.removeFromTop(20));inputBox.setBounds(controls.removeFromTop(28));controls.removeFromTop(5);
         outputLabel.setBounds(controls.removeFromTop(20));outputBox.setBounds(controls.removeFromTop(28));refresh.setBounds(controls.removeFromTop(30));audioOutputButton.setBounds(controls.removeFromTop(44));
@@ -1701,7 +1730,7 @@ public:
             effectNameLabels[(size_t)i].setBounds(cell.removeFromTop(22));
             effectLearnButtons[(size_t)i].setBounds(cell.removeFromTop(28));
         }
-        a.removeFromTop(8);auto timelineHead=a.removeFromTop(32);addMarker.setBounds(timelineHead.removeFromLeft(220));timelineHead.removeFromLeft(8);eraseMarker.setBounds(timelineHead.removeFromLeft(160));timelineHead.removeFromLeft(8);autoMarkerButton.setBounds(timelineHead.removeFromLeft(170));timelineHead.removeFromLeft(6);detectionSensitivity.setBounds(timelineHead.removeFromLeft(105));timelineHead.removeFromLeft(8);noteChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);octaveChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);clipDurationChoice.setBounds(timelineHead.removeFromLeft(95));timelineHead.removeFromLeft(8);preloadClipButton.setBounds(timelineHead.removeFromLeft(190));timelineHead.removeFromLeft(6);preloadAllButton.setBounds(timelineHead.removeFromLeft(190));
+        a.removeFromTop(8);auto timelineHead=a.removeFromTop(32);addMarker.setBounds(timelineHead.removeFromLeft(220));timelineHead.removeFromLeft(8);eraseMarker.setBounds(timelineHead.removeFromLeft(160));timelineHead.removeFromLeft(8);autoMarkerButton.setBounds(timelineHead.removeFromLeft(170));timelineHead.removeFromLeft(6);detectionMode.setBounds(timelineHead.removeFromLeft(150));timelineHead.removeFromLeft(6);detectionSensitivity.setBounds(timelineHead.removeFromLeft(105));timelineHead.removeFromLeft(8);noteChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);octaveChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);clipDurationChoice.setBounds(timelineHead.removeFromLeft(95));timelineHead.removeFromLeft(8);preloadClipButton.setBounds(timelineHead.removeFromLeft(190));timelineHead.removeFromLeft(6);preloadAllButton.setBounds(timelineHead.removeFromLeft(190));
         a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);preloadProgressBar.setBounds(preloadRow.removeFromLeft(250));preloadRow.removeFromLeft(10);preloadStatusLabel.setBounds(preloadRow);
         a.removeFromTop(5);pinnedWaveform.setBounds(a.removeFromTop(78));
         a.removeFromTop(5);timelineViewport.setBounds(a.removeFromTop(juce::jmax(180,a.getHeight()-48)));timeline.setSize(timelineViewport.getWidth(),timeline.requiredHeight());a.removeFromTop(8);
@@ -1768,10 +1797,11 @@ private:
         if(!source.existsAsFile()){videoStatus.setText("Charge une vidéo avant l'analyse audio.",juce::dontSendNotification);return;}
         const int generation=++waveformGeneration;
         const int sensitivity=juce::jlimit(1,3,detectionSensitivity.getSelectedId());
+        const int mode=juce::jlimit(1,3,detectionMode.getSelectedId());
         const auto analysisRange=timeline.getAnalysisRange();
         if(assignMarkers){autoMarkerButton.setEnabled(false);videoStatus.setText("Analyse des attaques audio en cours...",juce::dontSendNotification);}
         juce::Component::SafePointer<MainView> safe(this);
-        waveformJobs.addJob(new WaveformJob(source,sensitivity,analysisRange.first,analysisRange.second,
+        waveformJobs.addJob(new WaveformJob(source,sensitivity,mode,analysisRange.first,analysisRange.second,
             [safe,source,generation,assignMarkers](std::vector<float> peaks,std::vector<double> starts,juce::File audio)mutable{
                 if(!safe||safe->waveformGeneration!=generation)return;
                 bool current=false;{const juce::ScopedLock sl(safe->state->lock);current=(safe->state->file==source);}
@@ -1797,7 +1827,6 @@ private:
             juce::dontSendNotification);
         setPreloadMessage("Marqueurs automatiques créés. Précharge les notes nécessaires.");
     }
-
     void loadVideo(const juce::File& f){
         videoStatus.setText("Chargement de : "+f.getFileName(),juce::dontSendNotification);
         if(f.existsAsFile()){
@@ -2136,7 +2165,7 @@ private:
     std::array<juce::Label,EffectCount> effectNameLabels;
     std::array<MidiLearnButton,EffectCount> effectLearnButtons;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
-    juce::TextButton openVideo,play,pause,stop,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,noteReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionSensitivity,fadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
+    juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,noteReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,fadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
 };
 
 class MainWindow final : public juce::DocumentWindow {
