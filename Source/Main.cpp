@@ -358,7 +358,7 @@ private:
 class WaveformJob final : public juce::ThreadPoolJob {
 public:
     WaveformJob(juce::File f,int detectionSensitivity,int mode,double rangeStart,double rangeEnd,std::function<void(std::vector<float>,std::vector<double>,juce::File)> cb)
-        : ThreadPoolJob("Audio waveform and transient detection"),source(std::move(f)),sensitivity(juce::jlimit(1,3,detectionSensitivity)),detectionMode(juce::jlimit(1,3,mode)),analysisStart(juce::jmax(0.0,rangeStart)),analysisEnd(juce::jmax(rangeStart,rangeEnd)),callback(std::move(cb)) {}
+        : ThreadPoolJob("Audio waveform and transient detection"),source(std::move(f)),sensitivity(juce::jlimit(1,5,detectionSensitivity)),detectionMode(juce::jlimit(1,3,mode)),analysisStart(juce::jmax(0.0,rangeStart)),analysisEnd(juce::jmax(rangeStart,rangeEnd)),callback(std::move(cb)) {}
     JobStatus runJob() override {
         constexpr int WaveformBins=180000,AnalysisSamples=441;
         std::vector<float> peaks(WaveformBins,0.0f),envelope;
@@ -403,8 +403,8 @@ public:
         std::vector<double> onsets;
         if(!envelope.empty()){
             float maximum=0.0f;for(float v:envelope)maximum=juce::jmax(maximum,v);
-            const float relativeFloor=sensitivity==1?0.20f:(sensitivity==2?0.12f:0.065f);
-            const double minimumGap=sensitivity==1?0.22:(sensitivity==2?0.14:0.085);
+            const float relativeFloor=sensitivity==1?0.34f:(sensitivity==2?0.26f:(sensitivity==3?0.20f:(sensitivity==4?0.12f:0.065f)));
+            const double minimumGap=sensitivity==1?0.42:(sensitivity==2?0.32:(sensitivity==3?0.22:(sensitivity==4?0.14:0.085)));
             double lastOnset=-minimumGap;
             for(size_t i=1;i+1<envelope.size();++i){
                 const float level=envelope[i];
@@ -415,13 +415,13 @@ public:
                     float previous=0.0f;size_t lookback=juce::jmin((size_t)4,i);
                     for(size_t j=1;j<=lookback;++j)previous+=envelope[i-j];
                     if(lookback>0)previous/=(float)lookback;
-                    const float riseRatio=sensitivity==1?2.8f:(sensitivity==2?2.0f:1.55f);
+                    const float riseRatio=sensitivity==1?4.2f:(sensitivity==2?3.4f:(sensitivity==3?2.8f:(sensitivity==4?2.0f:1.55f)));
                     const float threshold=juce::jmax(maximum*relativeFloor,previous*riseRatio);
                     accept=level>=threshold&&level>previous+maximum*0.018f;
                 } else {
                     const float threshold=maximum*(detectionMode==2
-                        ? (sensitivity==1?0.48f:(sensitivity==2?0.32f:0.20f))
-                        : (sensitivity==1?0.24f:(sensitivity==2?0.14f:0.075f)));
+                        ? (sensitivity==1?0.72f:(sensitivity==2?0.60f:(sensitivity==3?0.48f:(sensitivity==4?0.32f:0.20f))))
+                        : (sensitivity==1?0.42f:(sensitivity==2?0.32f:(sensitivity==3?0.24f:(sensitivity==4?0.14f:0.075f)))));
                     const bool peak=level>=envelope[i-1]&&level>envelope[i+1];
                     const float prominence=level-juce::jmin(envelope[i-1],envelope[i+1]);
                     accept=peak&&level>=threshold&&prominence>=maximum*(detectionMode==2?0.025f:0.012f);
@@ -850,11 +850,8 @@ private:
                     colour = juce::Colour::fromHSV(hue, colour.getSaturation(), colour.getBrightness(), 1.0f);
                     r = (float)colour.getRed(); g = (float)colour.getGreen(); b = (float)colour.getBlue();
                 }
-                const float luminance = 0.299f*r + 0.587f*g + 0.114f*b;
-                const float saturation = 1.0f + fx[11] * 2.0f;
-                r = luminance + (r-luminance)*saturation;
-                g = luminance + (g-luminance)*saturation;
-                b = luminance + (b-luminance)*saturation;
+                // The former saturation slot now drives a chaotic temporal stutter
+                // in the frame player; no per-pixel colour operation is needed here.
                 if(fx[5] > 0.0f) {
                     const float lineGain = scanline ? (1.0f - fx[5]*0.55f) : 1.0f;
                     const float noise = (random.nextFloat()-0.5f)*fx[5]*55.0f;
@@ -883,12 +880,25 @@ private:
                         (int) ((double) elapsedMs * FrameRate / 1000.0));
                     float stutter = 0.0f;
                     { const juce::ScopedLock effectLock(state->lock); stutter = state->effectValues[3]; }
+                    const int elapsedFrames = (int)((double)elapsedMs * FrameRate / 1000.0);
                     if (stutter > 0.005f) {
-                        const int elapsedFrames = (int)((double)elapsedMs * FrameRate / 1000.0);
                         const int segmentFrames = juce::jmax(1, juce::jmin((int)clip.frames.size(), 12 - (int)std::round(stutter * 10.0f)));
                         const int cycleFrames = juce::jmax(segmentFrames,
                             (int)std::round((double)FrameRate / (1.0 + stutter * 11.0)));
                         wanted = (elapsedFrames % cycleFrames) % segmentFrames;
+                    }
+                    float chaos = 0.0f;
+                    { const juce::ScopedLock effectLock(state->lock); chaos = state->effectValues[11]; }
+                    if (chaos > 0.005f && clip.frames.size() > 1) {
+                        const int burst = juce::jmax(1, (int)std::round(1.0f + (1.0f-chaos)*7.0f));
+                        const int cycle = juce::jmax(1, (int)std::round(FrameRate * (0.32f - chaos*0.27f)));
+                        const int phase = elapsedFrames % cycle;
+                        const int seed = (elapsedFrames / cycle) * 7919 + activeClip * 131;
+                        juce::Random rng(seed);
+                        if (phase < burst || rng.nextFloat() < chaos * 0.22f)
+                            wanted = rng.nextInt((int)clip.frames.size());
+                        else
+                            wanted = juce::jmax(0, wanted - (int)std::round(chaos * (float)(wanted % 9)));
                     }
                     if (wanted < (int) clip.frames.size() && wanted != displayedFrame) {
                         const auto& next = clip.frames[(size_t) wanted];
@@ -1571,7 +1581,7 @@ public:
         static const char* effectNames[EffectCount] = {
             "Noir et blanc","Glitch visuel","Pixelisation","Stutter",
             "Décalage RGB","VHS / Scanlines","Changement de teinte","Rotation",
-            "Miroir","Écho vidéo","Zoom","Saturation"
+            "Miroir","Écho vidéo","Zoom","Stutter chaotique"
         };
         for(int i=0;i<EffectCount;++i) {
             addAndMakeVisible(effectNameLabels[(size_t)i]);
@@ -1612,7 +1622,7 @@ public:
         autoMarkerButton.setButtonText("Détection automatique");autoMarkerButton.onClick=[this]{startWaveformAnalysis(true);};
         detectionMode.addItem("Début de montée",1);detectionMode.addItem("Pics forts",2);detectionMode.addItem("Notes / syllabes",3);detectionMode.setSelectedId(settings->getIntValue("detectionMode",1),juce::dontSendNotification);
         detectionMode.onChange=[this]{settings->setValue("detectionMode",detectionMode.getSelectedId());settings->saveIfNeeded();};
-        detectionSensitivity.addItem("Faible",1);detectionSensitivity.addItem("Moyenne",2);detectionSensitivity.addItem("Élevée",3);
+        detectionSensitivity.addItem("Très faible",1);detectionSensitivity.addItem("Très très faible",2);detectionSensitivity.addItem("Faible",3);detectionSensitivity.addItem("Moyenne",4);detectionSensitivity.addItem("Élevée",5);
         detectionSensitivity.setSelectedId(settings->getIntValue("detectionSensitivity",2),juce::dontSendNotification);
         detectionSensitivity.onChange=[this]{settings->setValue("detectionSensitivity",detectionSensitivity.getSelectedId());settings->saveIfNeeded();};
         eraseMarker.setButtonText("Gomme désactivée");eraseMarker.setClickingTogglesState(true);eraseMarker.onClick=[this]{bool on=eraseMarker.getToggleState();eraseMarker.setButtonText(on?"Gomme activée : cliquer un repère":"Gomme désactivée");timeline.setEraseMode(on);};
@@ -1679,7 +1689,7 @@ public:
         g.fillAll(juce::Colour(0xff050705));
         g.setColour(juce::Colour(0xff39ff14));
         g.setFont(ReadableLookAndFeel::uiFont(22.0f, juce::Font::bold));
-        g.drawText("MIDI PLAYER 3.5",24,12,getWidth()-48,30,juce::Justification::centredLeft);
+        g.drawText("MIDI PLAYER 3.6",24,12,getWidth()-48,30,juce::Justification::centredLeft);
         g.setColour(juce::Colour(0xfff4fff2));
         g.setFont(ReadableLookAndFeel::uiFont(13.0f));
         g.drawText("Départ Do3 | Les notes sont affichées à gauche de chaque piste. Teste un marqueur avant de le précharger.",24,42,getWidth()-48,22,juce::Justification::centredLeft);
@@ -1688,7 +1698,7 @@ public:
     void updateEffectControlText() {
         static const char* shortNames[EffectCount] = {
             "N&B","Glitch","Pixels","Stutter","RGB","VHS",
-            "Teinte","Rotation","Miroir","Écho","Zoom","Saturation"
+            "Teinte","Rotation","Miroir","Écho","Zoom","Stutter chaotique"
         };
         const juce::ScopedLock sl(state->lock);
         for(int i=0;i<EffectCount;++i) {
@@ -1812,7 +1822,7 @@ private:
         juce::File source;{const juce::ScopedLock sl(state->lock);source=state->file;}
         if(!source.existsAsFile()){videoStatus.setText("Charge une vidéo avant l'analyse audio.",juce::dontSendNotification);return;}
         const int generation=++waveformGeneration;
-        const int sensitivity=juce::jlimit(1,3,detectionSensitivity.getSelectedId());
+        const int sensitivity=juce::jlimit(1,5,detectionSensitivity.getSelectedId());
         const int mode=juce::jlimit(1,3,detectionMode.getSelectedId());        const auto analysisRange=timeline.getAnalysisRange();
         if(assignMarkers){autoMarkerButton.setEnabled(false);videoStatus.setText("Analyse des attaques audio en cours...",juce::dontSendNotification);}
         juce::Component::SafePointer<MainView> safe(this);
