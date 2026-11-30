@@ -1474,11 +1474,10 @@ private:
             if (clipMode) audioClipSource.stop();
         }
 
-        // Route MIDI hits through triggerClip(), not directly to ClipFramePlayer.
-        // triggerClip() performs the essential VLC -> prepared-frame display switch.
-        // The newest MIDI hit wins within one UI dispatch.
-        if (!triggers.empty()) {
-            const int noteIndex=triggers.back();
+        // Process every queued MIDI hit in arrival order. AsyncUpdater may coalesce
+        // notifications, so using only triggers.back() silently dropped fast notes.
+        // The display naturally ends on the newest hit, while each hit is dispatched.
+        for (int noteIndex : triggers) {
             if(!triggerClip(noteIndex)) {
                 double marker=-1.0;
                 { const juce::ScopedLock sl(state->lock);
@@ -2186,13 +2185,13 @@ private:
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow():DocumentWindow("MIDI Player 3.5",juce::Colour(0xff050705),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MainView(),true);setResizable(true,true);if(auto* display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())setBounds(display->userArea);else centreWithSize(1920,1080);}
+    MainWindow():DocumentWindow("MIDI Player 3.6",juce::Colour(0xff050705),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MainView(),true);setResizable(true,true);if(auto* display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())setBounds(display->userArea);else centreWithSize(1920,1080);}
     void closeButtonPressed() override {juce::JUCEApplication::getInstance()->systemRequestedQuit();}
 };
 class App final : public juce::JUCEApplication {
 public:
-    const juce::String getApplicationName() override{return "MIDI Player 3.5";}
-    const juce::String getApplicationVersion() override{return "3.5.0";}
+    const juce::String getApplicationName() override{return "MIDI Player 3.6";}
+    const juce::String getApplicationVersion() override{return "3.6.0";}
     bool moreThanOneInstanceAllowed() override{return false;}
     void initialise(const juce::String&) override {window=std::make_unique<MainWindow>();window->setVisible(true);window->toFront(true);}
     void shutdown() override {window.reset();}
