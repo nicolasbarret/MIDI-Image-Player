@@ -183,7 +183,7 @@ public:
     void setAnalysisRange(double a,double b){analysisStart=juce::jlimit(0.0,duration,a);analysisEnd=juce::jlimit(0.0,duration,b);if(analysisEnd<analysisStart)std::swap(analysisStart,analysisEnd);repaint();}
     std::pair<double,double> getAnalysisRange() const {return {analysisStart,analysisEnd<0.0?duration:analysisEnd};}
     void setDuration(double d){duration=juce::jmax(0.01,d);analysisStart=0.0;analysisEnd=-1.0;selectingAnalysis=false;viewStart=juce::jlimit(0.0,juce::jmax(0.0,d-visibleDuration()),viewStart);repaint();}
-    int requiredHeight() const { int n=1; { const juce::ScopedLock sl(state->lock); n=state->octaveCount*PitchCount; } return 25+n*22+5; }
+    int requiredHeight() const { int n=1; { const juce::ScopedLock sl(state->lock); n=state->octaveCount*PitchCount; } return 25+n*22+82; }
     void refreshHeight(){setSize(getWidth(),requiredHeight());repaint();}
     void setWaveform(std::vector<float> peaks){waveform=std::move(peaks);repaint();}
     void paintPinnedWaveform(juce::Graphics& g,juce::Rectangle<int> bounds) const {
@@ -250,7 +250,7 @@ public:
         auto r=getLocalBounds().toFloat(); float left=78.0f, right=12.0f, top=25.0f;
         g.setColour(juce::Colour(0xffb8ffad)); g.setFont(ReadableLookAndFeel::uiFont(12.0f));
         g.drawText("Zoom x"+juce::String(zoom,1)+"   |   Molette : zoom   |   Maj + molette : déplacement",48,2,(int)r.getWidth()-60,19,juce::Justification::centredLeft);
-        const float trackArea=r.getHeight()-top-5.0f;
+        const float trackArea=r.getHeight()-top-87.0f;
         int activeNotes=1;
         { const juce::ScopedLock sl(state->lock); activeNotes=state->octaveCount*PitchCount; }
         float trackH=trackArea/(float)juce::jmax(1,activeNotes);
@@ -272,6 +272,28 @@ public:
         g.setColour(juce::Colour(0xfff4fff2).withAlpha(0.85f));
         const float px=timeToX(state->playhead,left,r.getWidth()-left-right);
         g.drawLine(px,top,px,top+trackArea,1.3f);
+        // Waveform is painted inside the same timeline component and uses exactly the same time transform as note markers.
+        const float waveY=top+(float)activeNotes*trackH+5.0f;
+        juce::Rectangle<float> waveBounds(left,waveY,r.getWidth()-left-right,72.0f);
+        g.setColour(juce::Colour(0xff090d09));g.fillRoundedRectangle(waveBounds,4.0f);
+        if(!waveform.empty()) {
+            const double first=juce::jlimit(0.0,1.0,viewStart/duration);
+            const double last=juce::jlimit(0.0,1.0,(viewStart+visibleDuration())/duration);
+            const size_t begin=juce::jmin(waveform.size()-1,(size_t)(first*waveform.size()));
+            const size_t finish=juce::jmax(begin+1,juce::jmin(waveform.size(),(size_t)std::ceil(last*waveform.size())));
+            const int pixels=juce::jmax(1,(int)waveBounds.getWidth());
+            const float mid=waveBounds.getCentreY(),half=waveBounds.getHeight()*0.40f;
+            g.setColour(juce::Colour(0xff39ff14).withAlpha(0.92f));
+            for(int pxw=0;pxw<pixels;++pxw) {
+                const size_t a=begin+(size_t)(((juce::int64)pxw*(finish-begin))/pixels);
+                const size_t b=juce::jmax(a+1,begin+(size_t)(((juce::int64)(pxw+1)*(finish-begin))/pixels));
+                float peak=0.0f;for(size_t i=a;i<juce::jmin(finish,b);++i)peak=juce::jmax(peak,waveform[i]);
+                const float h=juce::jlimit(1.0f,half,peak*half);g.drawVerticalLine((int)(waveBounds.getX()+pxw),mid-h,mid+h);
+            }
+        } else {g.setColour(juce::Colours::white.withAlpha(0.45f));g.setFont(ReadableLookAndFeel::uiFont(12.0f));g.drawText("Forme d'onde audio en attente",waveBounds.toNearestInt(),juce::Justification::centred);}
+        if(analysisEnd>=0.0){const float x1=timeToX(analysisStart,left,r.getWidth()-left-right),x2=timeToX(analysisEnd,left,r.getWidth()-left-right);g.setColour(juce::Colour(0xff39ff14).withAlpha(0.18f));g.fillRect(juce::Rectangle<float>(juce::jmin(x1,x2),waveBounds.getY(),std::abs(x2-x1),waveBounds.getHeight()));}
+        const float wavePlayX=timeToX(state->playhead,left,r.getWidth()-left-right);g.setColour(juce::Colours::white.withAlpha(0.9f));g.drawLine(wavePlayX,waveBounds.getY(),wavePlayX,waveBounds.getBottom(),1.4f);
+        if(selectedMarkerTime>=0.0){const float markerX=timeToX(selectedMarkerTime,left,r.getWidth()-left-right);g.setColour(juce::Colour(0xffffb000));g.drawLine(markerX,waveBounds.getY(),markerX,waveBounds.getBottom(),2.2f);}
     }
     void mouseDown(const juce::MouseEvent& e) override {
         auto r=getLocalBounds().toFloat(); float left=78.0f,right=12.0f,top=25.0f;
@@ -279,6 +301,8 @@ public:
         int activeNotes=1; { const juce::ScopedLock sl(state->lock); activeNotes=state->octaveCount*PitchCount; }
         float th=trackArea/(float)juce::jmax(1,activeNotes);
         float x=e.position.x; double clicked=xToTime(x,left,r.getWidth()-left-right);
+        const float waveformTop=top+(float)activeNotes*th+5.0f;
+        if(e.position.y>=waveformTop){if(e.mods.isShiftDown()){selectingAnalysis=true;analysisStart=clicked;analysisEnd=clicked;}else{ {const juce::ScopedLock sl(state->lock);state->playhead=clicked;}if(seeked)seeked(clicked);}repaint();return;}
         int row=juce::jlimit(0,activeNotes-1,(int)((e.position.y-top)/th));
         dragRow=row; dragIndex=-1; double best=visibleDuration()*8.0/juce::jmax(1.0f,r.getWidth()-90.0f);
         {const juce::ScopedLock sl(state->lock);auto& v=state->markers[(size_t)row];
@@ -375,7 +399,7 @@ private:
 class WaveformJob final : public juce::ThreadPoolJob {
 public:
     WaveformJob(juce::File f,int detectionSensitivity,int mode,double rangeStart,double rangeEnd,std::function<void(std::vector<float>,std::vector<double>,juce::File)> cb)
-        : ThreadPoolJob("Audio waveform and transient detection"),source(std::move(f)),sensitivity(juce::jlimit(1,5,detectionSensitivity)),detectionMode(juce::jlimit(1,3,mode)),analysisStart(juce::jmax(0.0,rangeStart)),analysisEnd(juce::jmax(rangeStart,rangeEnd)),callback(std::move(cb)) {}
+        : ThreadPoolJob("Audio waveform and transient detection"),source(std::move(f)),sensitivity(juce::jlimit(1,10,detectionSensitivity)),detectionMode(juce::jlimit(1,3,mode)),analysisStart(juce::jmax(0.0,rangeStart)),analysisEnd(juce::jmax(rangeStart,rangeEnd)),callback(std::move(cb)) {}
     JobStatus runJob() override {
         constexpr int WaveformBins=180000,AnalysisSamples=441;
         std::vector<float> peaks(WaveformBins,0.0f),envelope;
@@ -420,8 +444,9 @@ public:
         std::vector<double> onsets;
         if(!envelope.empty()){
             float maximum=0.0f;for(float v:envelope)maximum=juce::jmax(maximum,v);
-            const float relativeFloor=sensitivity==1?0.34f:(sensitivity==2?0.26f:(sensitivity==3?0.20f:(sensitivity==4?0.12f:0.065f)));
-            const double minimumGap=sensitivity==1?0.42:(sensitivity==2?0.32:(sensitivity==3?0.22:(sensitivity==4?0.14:0.085)));
+            const float relativeFloor[10]={0.62f,0.52f,0.42f,0.34f,0.27f,0.21f,0.16f,0.12f,0.085f,0.055f};
+            const double minimumGap[10]={1.20,0.90,0.70,0.55,0.42,0.32,0.24,0.17,0.12,0.08};
+            const int si=juce::jlimit(0,9,sensitivity-1);
             double lastOnset=-minimumGap;
             for(size_t i=1;i+1<envelope.size();++i){
                 const float level=envelope[i];
@@ -432,18 +457,18 @@ public:
                     float previous=0.0f;size_t lookback=juce::jmin((size_t)4,i);
                     for(size_t j=1;j<=lookback;++j)previous+=envelope[i-j];
                     if(lookback>0)previous/=(float)lookback;
-                    const float riseRatio=sensitivity==1?4.2f:(sensitivity==2?3.4f:(sensitivity==3?2.8f:(sensitivity==4?2.0f:1.55f)));
-                    const float threshold=juce::jmax(maximum*relativeFloor,previous*riseRatio);
-                    accept=level>=threshold&&level>previous+maximum*0.018f;
+                    const float riseRatio[10]={7.0f,6.0f,5.2f,4.5f,3.8f,3.2f,2.7f,2.2f,1.8f,1.45f};
+                    const float threshold=juce::jmax(maximum*relativeFloor[si],previous*riseRatio[si]);
+                    accept=level>=threshold&&level>previous+maximum*(0.012f+0.003f*(10-si));
                 } else {
-                    const float threshold=maximum*(detectionMode==2
-                        ? (sensitivity==1?0.72f:(sensitivity==2?0.60f:(sensitivity==3?0.48f:(sensitivity==4?0.32f:0.20f))))
-                        : (sensitivity==1?0.42f:(sensitivity==2?0.32f:(sensitivity==3?0.24f:(sensitivity==4?0.14f:0.075f)))));
+                    const float strongThreshold[10]={0.94f,0.88f,0.80f,0.72f,0.64f,0.56f,0.48f,0.38f,0.28f,0.18f};
+                    const float noteThreshold[10]={0.82f,0.72f,0.62f,0.52f,0.43f,0.35f,0.28f,0.21f,0.14f,0.08f};
+                    const float threshold=maximum*(detectionMode==2?strongThreshold[si]:noteThreshold[si]);
                     const bool peak=level>=envelope[i-1]&&level>envelope[i+1];
                     const float prominence=level-juce::jmin(envelope[i-1],envelope[i+1]);
                     accept=peak&&level>=threshold&&prominence>=maximum*(detectionMode==2?0.025f:0.012f);
                 }
-                if(accept&&time-lastOnset>=minimumGap){
+                if(accept&&time-lastOnset>=minimumGap[si]){
                     onsets.push_back(time);lastOnset=time;if(onsets.size()>=512)break;
                 }
             }
@@ -480,7 +505,7 @@ public:
     void pause(){const juce::ScopedLock sl(lock);paused=true;}
     void resume(){const juce::ScopedLock sl(lock);paused=false;}
     void stop(){const juce::ScopedLock sl(lock);clip.reset();position=0.0;paused=false;fading=false;fadeRemainingSamples=fadeTotalSamples=0;}
-    void fadeOut(int durationMs){const juce::ScopedLock sl(lock);if(!clip)return;fadeTotalSamples=juce::jmax(1,(int)std::round(outputRate*(double)juce::jlimit(10,2000,durationMs)/1000.0));fadeRemainingSamples=fadeTotalSamples;fading=true;}
+    void fadeOut(int durationMs){const juce::ScopedLock sl(lock);if(!clip)return;fadeTotalSamples=juce::jmax(1,(int)std::round(outputRate*(double)juce::jlimit(10,5000,durationMs)/1000.0));fadeRemainingSamples=fadeTotalSamples;fading=true;}
     void setMuted(bool value){const juce::ScopedLock sl(lock);muted=value;}
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
         info.clearActiveBufferRegion();
@@ -724,7 +749,7 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
         if(fade && currentImage.isValid()) {
             fading = true;
             fadeStartMs = juce::Time::getMillisecondCounter();
-            fadeDurationMs = juce::jlimit(10,2000,fadeMilliseconds);
+            fadeDurationMs = juce::jlimit(10,5000,fadeMilliseconds);
         } else {
             activeClip = -1;
             fading = false;
@@ -1622,8 +1647,8 @@ public:
         addAndMakeVisible(outputButton);addAndMakeVisible(audioOutputButton);
         addAndMakeVisible(localMuteButton);addAndMakeVisible(noteReleaseButton);addAndMakeVisible(fadeDurationChoice);
         state->fadeOnNoteOff=settings->getBoolValue("fadeOnNoteOff",false);
-        state->fadeDurationMs=juce::jlimit(10,2000,settings->getIntValue("fadeDurationMs",300));
-        fadeDurationChoice.addItem("Fondu 50 ms",50);fadeDurationChoice.addItem("Fondu 100 ms",100);fadeDurationChoice.addItem("Fondu 200 ms",200);fadeDurationChoice.addItem("Fondu 300 ms",300);fadeDurationChoice.addItem("Fondu 500 ms",500);fadeDurationChoice.addItem("Fondu 750 ms",750);fadeDurationChoice.addItem("Fondu 1 s",1000);fadeDurationChoice.addItem("Fondu 1,5 s",1500);
+        state->fadeDurationMs=juce::jlimit(10,5000,settings->getIntValue("fadeDurationMs",300));
+        fadeDurationChoice.addItem("Fondu 50 ms",50);fadeDurationChoice.addItem("Fondu 100 ms",100);fadeDurationChoice.addItem("Fondu 200 ms",200);fadeDurationChoice.addItem("Fondu 300 ms",300);fadeDurationChoice.addItem("Fondu 500 ms",500);fadeDurationChoice.addItem("Fondu 750 ms",750);fadeDurationChoice.addItem("Fondu 1 s",1000);fadeDurationChoice.addItem("Fondu 1,5 s",1500);fadeDurationChoice.addItem("Fondu 3 s",3000);fadeDurationChoice.addItem("Fondu 5 s",5000);
         fadeDurationChoice.setSelectedId(state->fadeDurationMs,juce::dontSendNotification);
         fadeDurationChoice.onChange=[this]{const int ms=fadeDurationChoice.getSelectedId();{const juce::ScopedLock sl(state->lock);state->fadeDurationMs=ms;}settings->setValue("fadeDurationMs",ms);settings->saveIfNeeded();};
         noteReleaseButton.setButtonText(state->fadeOnNoteOff ? "Relâchement : fondu" : "Relâchement : arrêt net");
@@ -1639,8 +1664,8 @@ public:
         autoMarkerButton.setButtonText("Détection automatique");autoMarkerButton.onClick=[this]{startWaveformAnalysis(true);};
         detectionMode.addItem("Début de montée",1);detectionMode.addItem("Pics forts",2);detectionMode.addItem("Notes / syllabes",3);detectionMode.setSelectedId(settings->getIntValue("detectionMode",1),juce::dontSendNotification);
         detectionMode.onChange=[this]{settings->setValue("detectionMode",detectionMode.getSelectedId());settings->saveIfNeeded();};
-        detectionSensitivity.addItem("Très très faible",1);detectionSensitivity.addItem("Très faible",2);detectionSensitivity.addItem("Faible",3);detectionSensitivity.addItem("Moyenne",4);detectionSensitivity.addItem("Élevée",5);
-        detectionSensitivity.setSelectedId(settings->getIntValue("detectionSensitivity",4),juce::dontSendNotification);
+        for(int level=1;level<=10;++level)detectionSensitivity.addItem(juce::String(level),level);
+        detectionSensitivity.setSelectedId(juce::jlimit(1,10,settings->getIntValue("detectionSensitivity",4)),juce::dontSendNotification);
         detectionSensitivity.onChange=[this]{settings->setValue("detectionSensitivity",detectionSensitivity.getSelectedId());settings->saveIfNeeded();};
         eraseMarker.setButtonText("Gomme désactivée");eraseMarker.setClickingTogglesState(true);eraseMarker.onClick=[this]{bool on=eraseMarker.getToggleState();eraseMarker.setButtonText(on?"Gomme activée : cliquer un repère":"Gomme désactivée");timeline.setEraseMode(on);};
         rebuildNoteChoice();
@@ -1776,8 +1801,7 @@ public:
         }
         a.removeFromTop(8);auto timelineHead=a.removeFromTop(32);addMarker.setBounds(timelineHead.removeFromLeft(220));timelineHead.removeFromLeft(8);eraseMarker.setBounds(timelineHead.removeFromLeft(160));timelineHead.removeFromLeft(8);autoMarkerButton.setBounds(timelineHead.removeFromLeft(170));timelineHead.removeFromLeft(6);detectionMode.setBounds(timelineHead.removeFromLeft(150));timelineHead.removeFromLeft(6);detectionSensitivity.setBounds(timelineHead.removeFromLeft(105));timelineHead.removeFromLeft(8);noteChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);octaveChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);clipDurationChoice.setBounds(timelineHead.removeFromLeft(95));timelineHead.removeFromLeft(8);preloadClipButton.setBounds(timelineHead.removeFromLeft(190));timelineHead.removeFromLeft(6);preloadAllButton.setBounds(timelineHead.removeFromLeft(190));
         a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);preloadProgressBar.setBounds(preloadRow.removeFromLeft(250));preloadRow.removeFromLeft(10);preloadStatusLabel.setBounds(preloadRow);
-        a.removeFromTop(5);pinnedWaveform.setBounds(a.removeFromTop(78));
-        a.removeFromTop(5);timelineViewport.setBounds(a.removeFromTop(juce::jmax(180,a.getHeight()-48)));timeline.setSize(timelineViewport.getWidth(),timeline.requiredHeight());a.removeFromTop(8);
+        a.removeFromTop(5);timelineViewport.setBounds(a.removeFromTop(juce::jmax(260,a.getHeight()-48)));timeline.setSize(timelineViewport.getWidth(),timeline.requiredHeight());a.removeFromTop(8);
         outputButton.setBounds(a.removeFromTop(38).withWidth(250));
     }
 private:
@@ -1840,7 +1864,7 @@ private:
         juce::File source;{const juce::ScopedLock sl(state->lock);source=state->file;}
         if(!source.existsAsFile()){videoStatus.setText("Charge une vidéo avant l'analyse audio.",juce::dontSendNotification);return;}
         const int generation=++waveformGeneration;
-        const int sensitivity=juce::jlimit(1,5,detectionSensitivity.getSelectedId());
+        const int sensitivity=juce::jlimit(1,10,detectionSensitivity.getSelectedId());
         const int mode=juce::jlimit(1,3,detectionMode.getSelectedId());        const auto analysisRange=timeline.getAnalysisRange();
         if(assignMarkers){autoMarkerButton.setEnabled(false);videoStatus.setText("Analyse des attaques audio en cours...",juce::dontSendNotification);}
         juce::Component::SafePointer<MainView> safe(this);
