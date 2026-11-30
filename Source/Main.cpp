@@ -176,6 +176,7 @@ public:
     std::function<void(int)> changed;
     std::function<void(double)> seeked;
     std::function<void()> previewStopped;
+    std::function<void()> viewChanged;
     std::function<void(double,double)> analysisRangeChanged;
     double analysisStart=0.0, analysisEnd=-1.0;
     bool selectingAnalysis=false;
@@ -241,6 +242,7 @@ public:
             viewStart=juce::jlimit(0.0,juce::jmax(0.0,duration-visibleDuration()),marker-visibleDuration()*0.5);
         }
         repaint();
+        if(viewChanged)viewChanged();
     }
     void setEraseMode(bool enabled){eraseMode=enabled;setMouseCursor(enabled?juce::MouseCursor::CrosshairCursor:juce::MouseCursor::PointingHandCursor);repaint();}
     void paint(juce::Graphics& g) override {
@@ -318,8 +320,9 @@ public:
             viewStart=juce::jlimit(0.0,juce::jmax(0.0,duration-nextWindow),anchor-ratio*nextWindow);
         }
         repaint();
+        if(viewChanged)viewChanged();
     }
-    void mouseDoubleClick(const juce::MouseEvent&) override { zoom=1.0;viewStart=0.0;repaint(); }
+    void mouseDoubleClick(const juce::MouseEvent&) override { zoom=1.0;viewStart=0.0;repaint();if(viewChanged)viewChanged(); }
     void mouseUp(const juce::MouseEvent&) override {
         if(selectingAnalysis) {
             selectingAnalysis=false;
@@ -1670,6 +1673,7 @@ public:
         preloadStatusLabel.setText("Choisis une note, place son marqueur, puis précharge manuellement.",juce::dontSendNotification);
         noteChoice.onChange=[this]{updatePreloadSelectionText();timeline.focusMarker(noteChoice.getSelectedId()-1);pinnedWaveform.repaint();};
         timeline.changed=[this](int noteIndex){saveMarkers(noteIndex);};
+        timeline.viewChanged=[this]{pinnedWaveform.repaint();};
         timeline.seeked=[this](double t){if(outputWindow){outputWindow->seekVideo(t);outputWindow->previewTimelineAudio(t);}};
         timeline.previewStopped=[this]{if(outputWindow)outputWindow->stopTimelineAudio();};
         timeline.analysisRangeChanged=[this](double a,double b){videoStatus.setText("Zone d’analyse sélectionnée : "+juce::String(a,2)+" à "+juce::String(b,2)+" s. La prochaine détection sera limitée à cette plage.",juce::dontSendNotification);};
