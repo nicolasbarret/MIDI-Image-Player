@@ -1622,8 +1622,8 @@ public:
         autoMarkerButton.setButtonText("Détection automatique");autoMarkerButton.onClick=[this]{startWaveformAnalysis(true);};
         detectionMode.addItem("Début de montée",1);detectionMode.addItem("Pics forts",2);detectionMode.addItem("Notes / syllabes",3);detectionMode.setSelectedId(settings->getIntValue("detectionMode",1),juce::dontSendNotification);
         detectionMode.onChange=[this]{settings->setValue("detectionMode",detectionMode.getSelectedId());settings->saveIfNeeded();};
-        detectionSensitivity.addItem("Très faible",1);detectionSensitivity.addItem("Très très faible",2);detectionSensitivity.addItem("Faible",3);detectionSensitivity.addItem("Moyenne",4);detectionSensitivity.addItem("Élevée",5);
-        detectionSensitivity.setSelectedId(settings->getIntValue("detectionSensitivity",2),juce::dontSendNotification);
+        detectionSensitivity.addItem("Très très faible",1);detectionSensitivity.addItem("Très faible",2);detectionSensitivity.addItem("Faible",3);detectionSensitivity.addItem("Moyenne",4);detectionSensitivity.addItem("Élevée",5);
+        detectionSensitivity.setSelectedId(settings->getIntValue("detectionSensitivity",4),juce::dontSendNotification);
         detectionSensitivity.onChange=[this]{settings->setValue("detectionSensitivity",detectionSensitivity.getSelectedId());settings->saveIfNeeded();};
         eraseMarker.setButtonText("Gomme désactivée");eraseMarker.setClickingTogglesState(true);eraseMarker.onClick=[this]{bool on=eraseMarker.getToggleState();eraseMarker.setButtonText(on?"Gomme activée : cliquer un repère":"Gomme désactivée");timeline.setEraseMode(on);};
         rebuildNoteChoice();
@@ -2200,12 +2200,3 @@ public:
 };
 class App final : public juce::JUCEApplication {
 public:
-    const juce::String getApplicationName() override{return "MIDI Player 3.6";}
-    const juce::String getApplicationVersion() override{return "3.6.0";}
-    bool moreThanOneInstanceAllowed() override{return false;}
-    void initialise(const juce::String&) override {window=std::make_unique<MainWindow>();window->setVisible(true);window->toFront(true);}
-    void shutdown() override {window.reset();}
-private:std::unique_ptr<MainWindow> window;
-};
-}
-START_JUCE_APPLICATION(App)
