@@ -214,7 +214,7 @@ public:
         }
         double playhead=0.0;{const juce::ScopedLock sl(state->lock);playhead=state->playhead;}
         const float playX=left+(float)((playhead-viewStart)/visibleDuration())*(r.getWidth()-left-right);
-        g.setColour(juce::Colour(0xfff4fff2).withAlpha(0.9f));g.drawLine(playX,r.getY(),playX,r.getBottom(),1.4f);
+        g.setColour(juce::Colour(0xfff4fff2).withAlpha(0.9f));g.drawLine(playX,r.getY(),playX,r.getBottom(),1.4f);\n        if(selectedMarkerTime>=0.0) { const float markerX=left+(float)((selectedMarkerTime-viewStart)/visibleDuration())*(r.getWidth()-left-right); g.setColour(juce::Colour(0xffffb000)); g.drawLine(markerX,r.getY(),markerX,r.getBottom(),2.2f); }
     }
     void seekPinned(float x,float width) {
         const double t=xToTime(x,0.0f,width);{const juce::ScopedLock sl(state->lock);state->playhead=t;}
@@ -227,6 +227,19 @@ public:
         if(std::abs(analysisEnd-analysisStart)<0.02)analysisEnd=-1.0;
         else if(analysisEnd<analysisStart)std::swap(analysisStart,analysisEnd);
         if(analysisRangeChanged&&analysisEnd>=0.0)analysisRangeChanged(analysisStart,analysisEnd);repaint();
+    }
+    void focusMarker(int note) {
+        double marker=-1.0;
+        { const juce::ScopedLock sl(state->lock);
+          if(note>=0 && note<(int)state->markers.size() && !state->markers[(size_t)note].empty())
+              marker=state->markers[(size_t)note].front();
+        }
+        selectedMarkerTime=marker;
+        if(marker>=0.0) {
+            zoom=juce::jlimit(1.0,64.0,8.0);
+            viewStart=juce::jlimit(0.0,juce::jmax(0.0,duration-visibleDuration()),marker-visibleDuration()*0.5);
+        }
+        repaint();
     }
     void setEraseMode(bool enabled){eraseMode=enabled;setMouseCursor(enabled?juce::MouseCursor::CrosshairCursor:juce::MouseCursor::PointingHandCursor);repaint();}
     void paint(juce::Graphics& g) override {
@@ -337,7 +350,7 @@ private:
         if(seeked) seeked(juce::jlimit(0.0,duration,t));
         repaint();
     }
-    std::shared_ptr<VideoState> state;double duration=60.0,zoom=1.0,viewStart=0.0;bool dragging=false,eraseMode=false;int dragRow=-1,dragIndex=-1;std::vector<float> waveform;
+    std::shared_ptr<VideoState> state;double duration=60.0,zoom=1.0,viewStart=0.0;bool dragging=false,eraseMode=false;int dragRow=-1,dragIndex=-1;std::vector<float> waveform;double selectedMarkerTime=-1.0;
 };
 
 class PinnedWaveform final : public juce::Component {
@@ -1654,7 +1667,7 @@ public:
         preloadProgressBar.setColour(juce::ProgressBar::foregroundColourId,juce::Colour(0xff39ff14));
         preloadStatusLabel.setColour(juce::Label::textColourId,juce::Colour(0xffd8ffd1));
         preloadStatusLabel.setText("Choisis une note, place son marqueur, puis précharge manuellement.",juce::dontSendNotification);
-        noteChoice.onChange=[this]{updatePreloadSelectionText();};
+        noteChoice.onChange=[this]{updatePreloadSelectionText();timeline.focusMarker(noteChoice.getSelectedId()-1);pinnedWaveform.repaint();};
         timeline.changed=[this](int noteIndex){saveMarkers(noteIndex);};
         timeline.seeked=[this](double t){if(outputWindow){outputWindow->seekVideo(t);outputWindow->previewTimelineAudio(t);}};
         timeline.previewStopped=[this]{if(outputWindow)outputWindow->stopTimelineAudio();};
@@ -1689,7 +1702,7 @@ public:
         g.fillAll(juce::Colour(0xff050705));
         g.setColour(juce::Colour(0xff39ff14));
         g.setFont(ReadableLookAndFeel::uiFont(22.0f, juce::Font::bold));
-        g.drawText("MIDI PLAYER 3.6",24,12,getWidth()-48,30,juce::Justification::centredLeft);
+        g.drawText("MIDI PLAYER 3.7",24,12,getWidth()-48,30,juce::Justification::centredLeft);
         g.setColour(juce::Colour(0xfff4fff2));
         g.setFont(ReadableLookAndFeel::uiFont(13.0f));
         g.drawText("Départ Do3 | Les notes sont affichées à gauche de chaque piste. Teste un marqueur avant de le précharger.",24,42,getWidth()-48,22,juce::Justification::centredLeft);
@@ -2195,7 +2208,7 @@ private:
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow():DocumentWindow("MIDI Player 3.6",juce::Colour(0xff050705),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MainView(),true);setResizable(true,true);if(auto* display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())setBounds(display->userArea);else centreWithSize(1920,1080);}
+    MainWindow():DocumentWindow("MIDI Player 3.7",juce::Colour(0xff050705),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MainView(),true);setResizable(true,true);if(auto* display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())setBounds(display->userArea);else centreWithSize(1920,1080);}
     void closeButtonPressed() override {juce::JUCEApplication::getInstance()->systemRequestedQuit();}
 };
 class App final : public juce::JUCEApplication {
