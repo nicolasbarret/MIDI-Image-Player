@@ -214,7 +214,8 @@ public:
         }
         double playhead=0.0;{const juce::ScopedLock sl(state->lock);playhead=state->playhead;}
         const float playX=left+(float)((playhead-viewStart)/visibleDuration())*(r.getWidth()-left-right);
-        g.setColour(juce::Colour(0xfff4fff2).withAlpha(0.9f));g.drawLine(playX,r.getY(),playX,r.getBottom(),1.4f);\n        if(selectedMarkerTime>=0.0) { const float markerX=left+(float)((selectedMarkerTime-viewStart)/visibleDuration())*(r.getWidth()-left-right); g.setColour(juce::Colour(0xffffb000)); g.drawLine(markerX,r.getY(),markerX,r.getBottom(),2.2f); }
+        g.setColour(juce::Colour(0xfff4fff2).withAlpha(0.9f));g.drawLine(playX,r.getY(),playX,r.getBottom(),1.4f);
+        if(selectedMarkerTime>=0.0) { const float markerX=left+(float)((selectedMarkerTime-viewStart)/visibleDuration())*(r.getWidth()-left-right); g.setColour(juce::Colour(0xffffb000)); g.drawLine(markerX,r.getY(),markerX,r.getBottom(),2.2f); }
     }
     void seekPinned(float x,float width) {
         const double t=xToTime(x,0.0f,width);{const juce::ScopedLock sl(state->lock);state->playhead=t;}
