@@ -1277,8 +1277,8 @@ public:
         input->getNextAudioBlock(info);
         auto* buffer=info.buffer;
         if(!buffer || info.numSamples<=0 || buffer->getNumChannels()==0) return;
-        const float rev=juce::jlimit(0.0f,1.0f,state->reverbAmount.load());
-        const float stut=juce::jlimit(0.0f,1.0f,state->stutterAmount.load());
+        const float targetRev=juce::jlimit(0.0f,1.0f,state->reverbAmount.load());
+        const float targetStut=juce::jlimit(0.0f,1.0f,state->stutterAmount.load());
         const double bpm=juce::jlimit(40.0,240.0,(double)state->bpm.load());
         const int division=juce::jlimit(1,16,state->beatDivision.load());
         const int beatSamples=juce::jmax(1,juce::roundToInt(sampleRate*60.0/bpm));
@@ -1288,23 +1288,25 @@ public:
         for(int i=0;i<info.numSamples;++i) {
             const int pos=info.startSample+i;
             if(phaseInBeat>=beatSamples) { phaseInBeat=0; loopReady=false; }
+            currentReverb += (targetRev-currentReverb)*0.0005f;
+            currentStutter += (targetStut-currentStutter)*0.0005f;
             if(phaseInBeat<loopLength) {
                 for(int ch=0;ch<juce::jmin(2,channels);++ch)
                     loop.setSample(ch,phaseInBeat,buffer->getSample(ch,pos));
                 loopReady=(phaseInBeat==loopLength-1);
-            } else if(loopReady && stut>0.0001f) {
+            } else if(loopReady && currentStutter>0.0001f) {
                 const int read=(phaseInBeat-loopLength)%loopLength;
                 for(int ch=0;ch<juce::jmin(2,channels);++ch) {
                     const float dry=buffer->getSample(ch,pos);
                     const float repeated=loop.getSample(ch,read);
-                    buffer->setSample(ch,pos,dry+(repeated-dry)*stut);
+                    buffer->setSample(ch,pos,dry+(repeated-dry)*currentStutter);
                 }
             }
             ++phaseInBeat;
         }
-        if(rev>0.0001f && channels>=2) {
+        if(currentReverb>0.0001f && channels>=2) {
             juce::Reverb::Parameters p; p.roomSize=0.55f; p.damping=0.35f;
-            p.wetLevel=rev*0.65f; p.dryLevel=1.0f-rev*0.25f; p.width=1.0f; p.freezeMode=0.0f;
+            p.wetLevel=currentReverb*0.65f; p.dryLevel=1.0f-currentReverb*0.25f; p.width=1.0f; p.freezeMode=0.0f;
             reverb.setParameters(p);
             reverb.processStereo(buffer->getWritePointer(0,info.startSample),
                                  buffer->getWritePointer(1,info.startSample),info.numSamples);
@@ -1317,6 +1319,7 @@ private:
     juce::AudioBuffer<float> loop;
     double sampleRate=44100.0;
     int phaseInBeat=0,loopLength=1;
+    float currentReverb=0.0f,currentStutter=0.0f;
     bool loopReady=false;
 };
 
@@ -1730,8 +1733,8 @@ public:
         divisionBox.onChange=[this]{int v=divisionBox.getSelectedId();if(v>0){state->beatDivision.store(v);settings->setValue("beatDivision",v);settings->saveIfNeeded();}};
         reverbLearn.onClick=[this]{const juce::ScopedLock sl(state->lock);state->learnAudioEffect=0;videoStatus.setText("Tourne le potentiomètre pour doser la réverbération.",juce::dontSendNotification);};
         stutterLearn.onClick=[this]{const juce::ScopedLock sl(state->lock);state->learnAudioEffect=1;videoStatus.setText("Tourne le potentiomètre pour doser l'effet rythmique.",juce::dontSendNotification);};
-        reverbLearn.rightClicked=[this]{state->reverbCC.store(-1);settings->setValue("reverbCC",-1);settings->saveIfNeeded();videoStatus.setText("MIDI réverbération désassigné.",juce::dontSendNotification);};
-        stutterLearn.rightClicked=[this]{state->stutterCC.store(-1);settings->setValue("stutterCC",-1);settings->saveIfNeeded();videoStatus.setText("MIDI GrossBeat désassigné.",juce::dontSendNotification);};
+        reverbLearn.rightClicked=[this]{state->reverbCC.store(-1);{const juce::ScopedLock sl(state->lock);if(state->learnAudioEffect==0)state->learnAudioEffect=-1;}settings->setValue("reverbCC",-1);settings->saveIfNeeded();videoStatus.setText("MIDI réverbération désassigné.",juce::dontSendNotification);};
+        stutterLearn.rightClicked=[this]{state->stutterCC.store(-1);{const juce::ScopedLock sl(state->lock);if(state->learnAudioEffect==1)state->learnAudioEffect=-1;}settings->setValue("stutterCC",-1);settings->saveIfNeeded();videoStatus.setText("MIDI GrossBeat désassigné.",juce::dontSendNotification);};
         reverbName.setColour(juce::Label::textColourId,juce::Colour(0xffd8ffd1));
         stutterName.setColour(juce::Label::textColourId,juce::Colour(0xffd8ffd1));
         for(int i=0;i<EffectCount;++i)
@@ -1963,8 +1966,13 @@ private:
         if(effectMappingChanged) settings->saveIfNeeded();
         updateEffectControlText();
         { const int rcc=state->reverbCC.load(), scc=state->stutterCC.load();
+          bool changed=settings->getIntValue("reverbCC",-1)!=rcc || settings->getIntValue("stutterCC",-1)!=scc;
           if(settings->getIntValue("reverbCC",-1)!=rcc) settings->setValue("reverbCC",rcc);
           if(settings->getIntValue("stutterCC",-1)!=scc) settings->setValue("stutterCC",scc);
+          const double ra=state->reverbAmount.load(), sa=state->stutterAmount.load();
+          if(std::abs(settings->getDoubleValue("reverbAmount",0.0)-ra)>0.005) {settings->setValue("reverbAmount",ra);changed=true;}
+          if(std::abs(settings->getDoubleValue("stutterAmount",0.0)-sa)>0.005) {settings->setValue("stutterAmount",sa);changed=true;}
+          if(changed) settings->saveIfNeeded();
           const float ra=state->reverbAmount.load(), sa=state->stutterAmount.load();
           if(!reverbAmountSlider.isMouseButtonDown() && std::abs(reverbAmountSlider.getValue()-ra)>0.015) reverbAmountSlider.setValue(ra,juce::dontSendNotification);
           if(!stutterAmountSlider.isMouseButtonDown() && std::abs(stutterAmountSlider.getValue()-sa)>0.015) stutterAmountSlider.setValue(sa,juce::dontSendNotification);
