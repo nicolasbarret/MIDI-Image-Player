@@ -524,7 +524,7 @@ public:
     void pause(){const juce::ScopedLock sl(lock);paused=true;}
     void resume(){const juce::ScopedLock sl(lock);paused=false;}
     void stop(){const juce::ScopedLock sl(lock);voices.clear();paused=false;}
-    void releaseNote(int note, bool fade, int durationMs){const juce::ScopedLock sl(lock); const int total=juce::jmax(1,(int)std::round(outputRate*(double)juce::jlimit(10,5000,durationMs)/1000.0)); for(auto& v:voices) if(v.note==note){if(fade){v.fadeTotalSamples=total;v.fadeRemainingSamples=total;v.fading=true;}else v.fadeRemainingSamples=0;}}
+    void releaseNote(int note, bool fade, int durationMs){const juce::ScopedLock sl(lock); const int total=juce::jmax(1,(int)std::round(outputRate*(double)juce::jlimit(10,5000,durationMs)/1000.0)); for(auto it=voices.begin();it!=voices.end();){if(it->note!=note){++it;continue;}if(!fade){it=voices.erase(it);continue;}it->fadeTotalSamples=total;it->fadeRemainingSamples=total;it->fading=true;++it;}}
     void setMuted(bool value){const juce::ScopedLock sl(lock);muted=value;}
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
         info.clearActiveBufferRegion();
