@@ -511,44 +511,59 @@ using PreparedClipArray = std::array<PreparedClip, MaxNotes>;
 
 class ClipAudioSource final : public juce::AudioSource {
 public:
-    void prepareToPlay(int, double rate) override { const juce::ScopedLock sl(lock); outputRate=juce::jmax(1.0,rate); position=0.0; }
-    void releaseResources() override { const juce::ScopedLock sl(lock); clip.reset(); position=0.0; }
+    void prepareToPlay(int, double rate) override { const juce::ScopedLock sl(lock); outputRate=juce::jmax(1.0,rate); }
+    void releaseResources() override { const juce::ScopedLock sl(lock); voices.clear(); }
     void setClip(std::shared_ptr<juce::AudioBuffer<float>> audio,double rate) {
-        const juce::ScopedLock sl(lock); clip=std::move(audio); sourceRate=juce::jmax(1.0,rate); position=0.0; paused=false; fading=false; fadeRemainingSamples=fadeTotalSamples=0;
+        if (!audio || audio->getNumSamples() == 0) return;
+        const juce::ScopedLock sl(lock);
+        // Each trigger owns an independent voice. A new note never rewinds or cuts
+        // audio that is already playing. Bound the voice count to avoid runaway use.
+        if (voices.size() >= 64) voices.erase(voices.begin());
+        voices.push_back({std::move(audio), juce::jmax(1.0,rate), 0.0});
     }
     void pause(){const juce::ScopedLock sl(lock);paused=true;}
     void resume(){const juce::ScopedLock sl(lock);paused=false;}
-    void stop(){const juce::ScopedLock sl(lock);clip.reset();position=0.0;paused=false;fading=false;fadeRemainingSamples=fadeTotalSamples=0;}
-    void fadeOut(int durationMs){const juce::ScopedLock sl(lock);if(!clip)return;fadeTotalSamples=juce::jmax(1,(int)std::round(outputRate*(double)juce::jlimit(10,5000,durationMs)/1000.0));fadeRemainingSamples=fadeTotalSamples;fading=true;}
+    void stop(){const juce::ScopedLock sl(lock);voices.clear();paused=false;}
+    void fadeOut(int durationMs){const juce::ScopedLock sl(lock); const int total=juce::jmax(1,(int)std::round(outputRate*(double)juce::jlimit(10,5000,durationMs)/1000.0)); for(auto& v:voices){v.fadeTotalSamples=total;v.fadeRemainingSamples=total;v.fading=true;}}
     void setMuted(bool value){const juce::ScopedLock sl(lock);muted=value;}
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
         info.clearActiveBufferRegion();
         const juce::ScopedLock sl(lock);
-        if(paused || !clip || clip->getNumSamples()==0) return;
-        const int outChannels=info.buffer->getNumChannels(), sourceChannels=clip->getNumChannels();
-        for(int i=0;i<info.numSamples;++i) {
-            const int index=(int)position;
-            if(index>=clip->getNumSamples()) { clip.reset(); position=0.0; break; }
-            const int next=juce::jmin(index+1,clip->getNumSamples()-1);
-            const float frac=(float)(position-index);
-            for(int ch=0;ch<outChannels;++ch) {
-                const int src=juce::jmin(ch,sourceChannels-1);
-                const float a=clip->getSample(src,index), b=clip->getSample(src,next);
-                const float gain=fading?(float)fadeRemainingSamples/(float)juce::jmax(1,fadeTotalSamples):1.0f;
-                info.buffer->addSample(ch,info.startSample+i,(a+(b-a)*frac)*gain*(muted?0.0f:1.0f));
+        if(paused || voices.empty()) return;
+        const int outChannels=info.buffer->getNumChannels();
+        for(auto it=voices.begin();it!=voices.end();) {
+            auto& v=*it;
+            if(!v.clip || v.clip->getNumSamples()==0){it=voices.erase(it);continue;}
+            const int sourceChannels=v.clip->getNumChannels();
+            bool finished=false;
+            for(int i=0;i<info.numSamples;++i) {
+                const int index=(int)v.position;
+                if(index>=v.clip->getNumSamples()){finished=true;break;}
+                const int next=juce::jmin(index+1,v.clip->getNumSamples()-1);
+                const float frac=(float)(v.position-index);
+                const float gain=v.fading?(float)v.fadeRemainingSamples/(float)juce::jmax(1,v.fadeTotalSamples):1.0f;
+                for(int ch=0;ch<outChannels;++ch) {
+                    const int src=juce::jmin(ch,sourceChannels-1);
+                    const float x=v.clip->getSample(src,index), y=v.clip->getSample(src,next);
+                    info.buffer->addSample(ch,info.startSample+i,(x+(y-x)*frac)*gain*(muted?0.0f:1.0f));
+                }
+                if(v.fading && --v.fadeRemainingSamples<=0){finished=true;break;}
+                v.position += v.sourceRate/outputRate;
             }
-            if(fading && --fadeRemainingSamples<=0){clip.reset();position=0.0;fading=false;fadeTotalSamples=0;break;}
-            position += sourceRate/outputRate;
+            if(finished) it=voices.erase(it); else ++it;
         }
     }
 private:
+    struct Voice {
+        std::shared_ptr<juce::AudioBuffer<float>> clip;
+        double sourceRate=44100.0, position=0.0;
+        bool fading=false;
+        int fadeRemainingSamples=0, fadeTotalSamples=0;
+    };
     juce::CriticalSection lock;
-    std::shared_ptr<juce::AudioBuffer<float>> clip;
-    double sourceRate=44100.0, outputRate=44100.0, position=0.0;
-    bool paused=false;
-    bool muted=false;
-    bool fading=false;
-    int fadeRemainingSamples=0,fadeTotalSamples=0;
+    std::vector<Voice> voices;
+    double outputRate=44100.0;
+    bool paused=false, muted=false;
 };
 
 class TimelineAudioSource final : public juce::AudioSource
