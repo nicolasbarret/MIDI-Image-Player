@@ -1568,8 +1568,9 @@ private:
             fadeDuration = state->fadeDurationMs;
         }
         for (int note : releases) {
+            // MIDI note-off controls the visual clip only. Do not clear the shared
+            // audio voice list: that can cut a newer note triggered moments earlier.
             clipPlayer.releaseNote(note, fadeRelease, fadeDuration);
-            if (clipMode) audioClipSource.stop();
         }
 
         // Process every queued MIDI hit in arrival order. AsyncUpdater may coalesce
