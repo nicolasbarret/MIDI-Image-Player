@@ -513,18 +513,18 @@ class ClipAudioSource final : public juce::AudioSource {
 public:
     void prepareToPlay(int, double rate) override { const juce::ScopedLock sl(lock); outputRate=juce::jmax(1.0,rate); }
     void releaseResources() override { const juce::ScopedLock sl(lock); voices.clear(); }
-    void setClip(std::shared_ptr<juce::AudioBuffer<float>> audio,double rate) {
+    void setClip(int note, std::shared_ptr<juce::AudioBuffer<float>> audio,double rate) {
         if (!audio || audio->getNumSamples() == 0) return;
         const juce::ScopedLock sl(lock);
         // Each trigger owns an independent voice. A new note never rewinds or cuts
         // audio that is already playing. Bound the voice count to avoid runaway use.
         if (voices.size() >= 64) voices.erase(voices.begin());
-        voices.push_back({std::move(audio), juce::jmax(1.0,rate), 0.0});
+        voices.push_back({note, std::move(audio), juce::jmax(1.0,rate), 0.0});
     }
     void pause(){const juce::ScopedLock sl(lock);paused=true;}
     void resume(){const juce::ScopedLock sl(lock);paused=false;}
     void stop(){const juce::ScopedLock sl(lock);voices.clear();paused=false;}
-    void fadeOut(int durationMs){const juce::ScopedLock sl(lock); const int total=juce::jmax(1,(int)std::round(outputRate*(double)juce::jlimit(10,5000,durationMs)/1000.0)); for(auto& v:voices){v.fadeTotalSamples=total;v.fadeRemainingSamples=total;v.fading=true;}}
+    void releaseNote(int note, bool fade, int durationMs){const juce::ScopedLock sl(lock); const int total=juce::jmax(1,(int)std::round(outputRate*(double)juce::jlimit(10,5000,durationMs)/1000.0)); for(auto& v:voices) if(v.note==note){if(fade){v.fadeTotalSamples=total;v.fadeRemainingSamples=total;v.fading=true;}else v.fadeRemainingSamples=0;}}
     void setMuted(bool value){const juce::ScopedLock sl(lock);muted=value;}
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
         info.clearActiveBufferRegion();
@@ -555,6 +555,7 @@ public:
     }
 private:
     struct Voice {
+        int note=-1;
         std::shared_ptr<juce::AudioBuffer<float>> clip;
         double sourceRate=44100.0, position=0.0;
         bool fading=false;
@@ -1449,7 +1450,7 @@ public:
         // is actually prepared and can start. This also makes missing clips harmless.
         if (!clipPlayer.trigger(pitchClass))
             return false;
-        audioClipSource.setClip(clipPlayer.audioForClip(pitchClass),clipPlayer.audioRateForClip(pitchClass));
+        audioClipSource.setClip(pitchClass, clipPlayer.audioForClip(pitchClass),clipPlayer.audioRateForClip(pitchClass));
 
         sourceVideo.pause();
         sourceVideo.setOutputVisible(false);
@@ -1571,6 +1572,7 @@ private:
             // MIDI note-off controls the visual clip only. Do not clear the shared
             // audio voice list: that can cut a newer note triggered moments earlier.
             clipPlayer.releaseNote(note, fadeRelease, fadeDuration);
+            audioClipSource.releaseNote(note, fadeRelease, fadeDuration);
         }
 
         // Process every queued MIDI hit in arrival order. AsyncUpdater may coalesce
