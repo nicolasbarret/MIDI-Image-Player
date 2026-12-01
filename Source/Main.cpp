@@ -1969,11 +1969,10 @@ private:
           bool changed=settings->getIntValue("reverbCC",-1)!=rcc || settings->getIntValue("stutterCC",-1)!=scc;
           if(settings->getIntValue("reverbCC",-1)!=rcc) settings->setValue("reverbCC",rcc);
           if(settings->getIntValue("stutterCC",-1)!=scc) settings->setValue("stutterCC",scc);
-          const double ra=state->reverbAmount.load(), sa=state->stutterAmount.load();
-          if(std::abs(settings->getDoubleValue("reverbAmount",0.0)-ra)>0.005) {settings->setValue("reverbAmount",ra);changed=true;}
-          if(std::abs(settings->getDoubleValue("stutterAmount",0.0)-sa)>0.005) {settings->setValue("stutterAmount",sa);changed=true;}
-          if(changed) settings->saveIfNeeded();
           const float ra=state->reverbAmount.load(), sa=state->stutterAmount.load();
+          if(std::abs(settings->getDoubleValue("reverbAmount",0.0)-(double)ra)>0.005) {settings->setValue("reverbAmount",(double)ra);changed=true;}
+          if(std::abs(settings->getDoubleValue("stutterAmount",0.0)-(double)sa)>0.005) {settings->setValue("stutterAmount",(double)sa);changed=true;}
+          if(changed) settings->saveIfNeeded();
           if(!reverbAmountSlider.isMouseButtonDown() && std::abs(reverbAmountSlider.getValue()-ra)>0.015) reverbAmountSlider.setValue(ra,juce::dontSendNotification);
           if(!stutterAmountSlider.isMouseButtonDown() && std::abs(stutterAmountSlider.getValue()-sa)>0.015) stutterAmountSlider.setValue(sa,juce::dontSendNotification);
           reverbLearn.setButtonText(state->learnAudioEffect==0?"Tourne un pot...":"CC "+(rcc<0?juce::String("--"):juce::String(rcc)));
