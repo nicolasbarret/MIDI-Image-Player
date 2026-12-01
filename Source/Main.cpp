@@ -89,8 +89,10 @@ struct VideoState {
     double duration=0.0, playhead=0.0;
     std::deque<int> pendingTriggers;
     std::deque<int> pendingNoteOffs;
-    bool fadeOnNoteOff = false;
-    int fadeDurationMs = 300;
+    bool fadeVideoOnNoteOff = false;
+    bool fadeAudioOnNoteOff = false;
+    int fadeVideoDurationMs = 300;
+    int fadeAudioDurationMs = 300;
     std::array<int,EffectCount> effectCC = [] { std::array<int,EffectCount> a{}; a.fill(-1); return a; }();
     std::array<float,EffectCount> effectValues{};
     int learnEffect = -1;
@@ -1559,20 +1561,20 @@ private:
     void handleAsyncUpdate() override
     {
         std::deque<int> triggers, releases;
-        bool fadeRelease = false;
-        int fadeDuration = 300;
+        bool fadeVideo = false, fadeAudio = false;
+        int videoFadeDuration = 300, audioFadeDuration = 300;
         {
             const juce::ScopedLock sl(state->lock);
             triggers.swap(state->pendingTriggers);
             releases.swap(state->pendingNoteOffs);
-            fadeRelease = state->fadeOnNoteOff;
-            fadeDuration = state->fadeDurationMs;
+            fadeVideo = state->fadeVideoOnNoteOff;
+            videoFadeDuration = state->fadeVideoDurationMs;
+            fadeAudio = state->fadeAudioOnNoteOff;
+            audioFadeDuration = state->fadeAudioDurationMs;
         }
         for (int note : releases) {
-            // MIDI note-off controls the visual clip only. Do not clear the shared
-            // audio voice list: that can cut a newer note triggered moments earlier.
-            clipPlayer.releaseNote(note, fadeRelease, fadeDuration);
-            audioClipSource.releaseNote(note, fadeRelease, fadeDuration);
+            clipPlayer.releaseNote(note, fadeVideo, videoFadeDuration);
+            audioClipSource.releaseNote(note, fadeAudio, audioFadeDuration);
         }
 
         // Process every queued MIDI hit in arrival order. AsyncUpdater may coalesce
@@ -1660,7 +1662,7 @@ public:
             b->setColour(juce::TextButton::textColourOffId,juce::Colour(0xfff4fff2));
             b->setColour(juce::TextButton::textColourOnId,juce::Colour(0xff39ff14));
         }
-        for(auto* box:{&noteChoice,&clipDurationChoice,&inputBox,&outputBox,&octaveChoice,&detectionSensitivity,&fadeDurationChoice}) {
+        for(auto* box:{&noteChoice,&clipDurationChoice,&inputBox,&outputBox,&octaveChoice,&detectionSensitivity,&videoFadeDurationChoice,&audioFadeDurationChoice}) {
             box->setColour(juce::ComboBox::backgroundColourId,juce::Colour(0xff101610));
             box->setColour(juce::ComboBox::textColourId,juce::Colour(0xfff4fff2));
             box->setColour(juce::ComboBox::outlineColourId,juce::Colour(0xff39ff14).withAlpha(0.8f));
@@ -1735,14 +1737,32 @@ public:
         }
         updateEffectControlText();
         addAndMakeVisible(outputButton);addAndMakeVisible(audioOutputButton);
-        addAndMakeVisible(localMuteButton);addAndMakeVisible(noteReleaseButton);addAndMakeVisible(fadeDurationChoice);
-        state->fadeOnNoteOff=settings->getBoolValue("fadeOnNoteOff",false);
-        state->fadeDurationMs=juce::jlimit(10,5000,settings->getIntValue("fadeDurationMs",300));
-        fadeDurationChoice.addItem("Fondu 50 ms",50);fadeDurationChoice.addItem("Fondu 100 ms",100);fadeDurationChoice.addItem("Fondu 200 ms",200);fadeDurationChoice.addItem("Fondu 300 ms",300);fadeDurationChoice.addItem("Fondu 500 ms",500);fadeDurationChoice.addItem("Fondu 750 ms",750);fadeDurationChoice.addItem("Fondu 1 s",1000);fadeDurationChoice.addItem("Fondu 1,5 s",1500);fadeDurationChoice.addItem("Fondu 3 s",3000);fadeDurationChoice.addItem("Fondu 5 s",5000);
-        fadeDurationChoice.setSelectedId(state->fadeDurationMs,juce::dontSendNotification);
-        fadeDurationChoice.onChange=[this]{const int ms=fadeDurationChoice.getSelectedId();{const juce::ScopedLock sl(state->lock);state->fadeDurationMs=ms;}settings->setValue("fadeDurationMs",ms);settings->saveIfNeeded();};
-        noteReleaseButton.setButtonText(state->fadeOnNoteOff ? "Relâchement : fondu" : "Relâchement : arrêt net");
-        noteReleaseButton.onClick=[this]{ {const juce::ScopedLock sl(state->lock);state->fadeOnNoteOff=!state->fadeOnNoteOff;noteReleaseButton.setButtonText(state->fadeOnNoteOff ? "Relâchement : fondu" : "Relâchement : arrêt net");settings->setValue("fadeOnNoteOff",state->fadeOnNoteOff);settings->saveIfNeeded();} };
+        addAndMakeVisible(localMuteButton);
+        addAndMakeVisible(videoReleaseButton); addAndMakeVisible(videoFadeDurationChoice);
+        addAndMakeVisible(audioReleaseButton); addAndMakeVisible(audioFadeDurationChoice);
+        const bool legacyFade=settings->getBoolValue("fadeOnNoteOff",false);
+        const int legacyDuration=juce::jlimit(10,5000,settings->getIntValue("fadeDurationMs",300));
+        state->fadeVideoOnNoteOff=settings->getBoolValue("fadeVideoOnNoteOff",legacyFade);
+        state->fadeVideoDurationMs=juce::jlimit(10,5000,settings->getIntValue("fadeVideoDurationMs",legacyDuration));
+        state->fadeAudioOnNoteOff=settings->getBoolValue("fadeAudioOnNoteOff",legacyFade);
+        state->fadeAudioDurationMs=juce::jlimit(10,5000,settings->getIntValue("fadeAudioDurationMs",legacyDuration));
+        auto addFadeDurations=[](juce::ComboBox& box) {
+            box.addItem("50 ms",50); box.addItem("100 ms",100); box.addItem("200 ms",200);
+            box.addItem("300 ms",300); box.addItem("500 ms",500); box.addItem("750 ms",750);
+            box.addItem("1 s",1000); box.addItem("1,5 s",1500); box.addItem("3 s",3000); box.addItem("5 s",5000);
+        };
+        addFadeDurations(videoFadeDurationChoice); addFadeDurations(audioFadeDurationChoice);
+        videoFadeDurationChoice.setSelectedId(state->fadeVideoDurationMs,juce::dontSendNotification);
+        audioFadeDurationChoice.setSelectedId(state->fadeAudioDurationMs,juce::dontSendNotification);
+        videoFadeDurationChoice.onChange=[this]{const int ms=videoFadeDurationChoice.getSelectedId();{const juce::ScopedLock sl(state->lock);state->fadeVideoDurationMs=ms;}settings->setValue("fadeVideoDurationMs",ms);settings->saveIfNeeded();};
+        audioFadeDurationChoice.onChange=[this]{const int ms=audioFadeDurationChoice.getSelectedId();{const juce::ScopedLock sl(state->lock);state->fadeAudioDurationMs=ms;}settings->setValue("fadeAudioDurationMs",ms);settings->saveIfNeeded();};
+        auto updateReleaseButtons=[this] {
+            videoReleaseButton.setButtonText(state->fadeVideoOnNoteOff?"Vidéo : fondu activé":"Vidéo : arrêt net");
+            audioReleaseButton.setButtonText(state->fadeAudioOnNoteOff?"Audio : fondu activé":"Audio : arrêt net");
+        };
+        updateReleaseButtons();
+        videoReleaseButton.onClick=[this,updateReleaseButtons]{{const juce::ScopedLock sl(state->lock);state->fadeVideoOnNoteOff=!state->fadeVideoOnNoteOff;}settings->setValue("fadeVideoOnNoteOff",state->fadeVideoOnNoteOff);settings->saveIfNeeded();updateReleaseButtons();};
+        audioReleaseButton.onClick=[this,updateReleaseButtons]{{const juce::ScopedLock sl(state->lock);state->fadeAudioOnNoteOff=!state->fadeAudioOnNoteOff;}settings->setValue("fadeAudioOnNoteOff",state->fadeAudioOnNoteOff);settings->saveIfNeeded();updateReleaseButtons();};
          localMuteButton.setButtonText("Mute audio désactivé");localMuteButton.setClickingTogglesState(true);
         localMuteButton.onClick=[this]{const bool muted=localMuteButton.getToggleState();localMuteButton.setButtonText(muted?"Mute audio activé":"Mute audio désactivé");if(outputWindow)outputWindow->setOutputMuted(muted);};
         openVideo.setButtonText("Ouvrir une vidéo");openVideo.onClick=[this]{chooseVideo();};
@@ -1869,7 +1889,7 @@ public:
         a.removeFromTop(8);
         auto top=a.removeFromTop(260);
         auto fxArea=top.removeFromRight(760).reduced(8);
-        auto left=top.removeFromLeft(250);videoStatus.setBounds(left.removeFromTop(44));localMuteButton.setBounds(left.removeFromTop(32));noteReleaseButton.setBounds(left.removeFromTop(32));fadeDurationChoice.setBounds(left.removeFromTop(32));auto controls=top.reduced(12,0);
+        auto left=top.removeFromLeft(250);videoStatus.setBounds(left.removeFromTop(44));localMuteButton.setBounds(left.removeFromTop(30));videoReleaseButton.setBounds(left.removeFromTop(30));videoFadeDurationChoice.setBounds(left.removeFromTop(30));audioReleaseButton.setBounds(left.removeFromTop(30));audioFadeDurationChoice.setBounds(left.removeFromTop(30));auto controls=top.reduced(12,0);
         openVideo.setBounds(controls.removeFromTop(34));controls.removeFromTop(5);
          auto transport=controls.removeFromTop(32);
          const int transportWidth=transport.getWidth()/4;
@@ -2348,7 +2368,7 @@ private:
     juce::Slider reverbAmountSlider,stutterAmountSlider,reverbSizeSlider;
     juce::ComboBox reverbStyleBox,bpmBox,divisionBox;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
-    juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,noteReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,fadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
+    juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
 };
 
 class MainWindow final : public juce::DocumentWindow {
