@@ -95,7 +95,8 @@ struct VideoState {
     std::array<float,EffectCount> effectValues{};
     int learnEffect = -1;
     std::atomic<int> reverbCC{-1}, stutterCC{-1};
-    std::atomic<float> reverbAmount{0.0f}, stutterAmount{0.0f};
+    std::atomic<float> reverbAmount{0.0f}, stutterAmount{0.0f}, reverbSize{0.5f};
+    std::atomic<int> reverbStyle{0};
     std::atomic<float> bpm{120.0f};
     std::atomic<int> beatDivision{4};
     int learnAudioEffect = -1;
@@ -1257,72 +1258,20 @@ private:
 
 
 
-class AudioEffectsSource final : public juce::AudioSource
-{
+class AudioEffectsSource final : public juce::AudioSource {
 public:
-    explicit AudioEffectsSource(std::shared_ptr<VideoState> s) : state(std::move(s)) {}
-    void setSource(juce::AudioSource* source) { input=source; }
-    void prepareToPlay(int block, double rate) override {
-        sampleRate=juce::jmax(8000.0,rate);
-        if(input) input->prepareToPlay(block,rate);
-        loop.setSize(2,juce::roundToInt(sampleRate*2.0),false,true,true);
-        loop.clear(); phaseInBeat=0; loopLength=1;
-        juce::Reverb::Parameters p; p.roomSize=0.55f; p.damping=0.35f;
-        p.wetLevel=0.0f; p.dryLevel=1.0f; p.width=1.0f; p.freezeMode=0.0f;
-        reverb.setParameters(p); reverb.reset();
-    }
-    void releaseResources() override { if(input) input->releaseResources(); reverb.reset(); }
-    void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
-        if(!input) { info.clearActiveBufferRegion(); return; }
-        input->getNextAudioBlock(info);
-        auto* buffer=info.buffer;
-        if(!buffer || info.numSamples<=0 || buffer->getNumChannels()==0) return;
-        const float targetRev=juce::jlimit(0.0f,1.0f,state->reverbAmount.load());
-        const float targetStut=juce::jlimit(0.0f,1.0f,state->stutterAmount.load());
-        const double bpm=juce::jlimit(40.0,240.0,(double)state->bpm.load());
-        const int division=juce::jlimit(1,16,state->beatDivision.load());
-        const int beatSamples=juce::jmax(1,juce::roundToInt(sampleRate*60.0/bpm));
-        const int wantedLoop=juce::jlimit(1,loop.getNumSamples(),beatSamples/division);
-        if(wantedLoop!=loopLength) { loopLength=wantedLoop; phaseInBeat=0; loopReady=false; }
-        const int channels=buffer->getNumChannels();
-        for(int i=0;i<info.numSamples;++i) {
-            const int pos=info.startSample+i;
-            if(phaseInBeat>=beatSamples) { phaseInBeat=0; loopReady=false; }
-            currentReverb += (targetRev-currentReverb)*0.0005f;
-            currentStutter += (targetStut-currentStutter)*0.0005f;
-            if(phaseInBeat<loopLength) {
-                for(int ch=0;ch<juce::jmin(2,channels);++ch)
-                    loop.setSample(ch,phaseInBeat,buffer->getSample(ch,pos));
-                loopReady=(phaseInBeat==loopLength-1);
-            } else if(loopReady && currentStutter>0.0001f) {
-                const int read=(phaseInBeat-loopLength)%loopLength;
-                for(int ch=0;ch<juce::jmin(2,channels);++ch) {
-                    const float dry=buffer->getSample(ch,pos);
-                    const float repeated=loop.getSample(ch,read);
-                    buffer->setSample(ch,pos,dry+(repeated-dry)*currentStutter);
-                }
-            }
-            ++phaseInBeat;
-        }
-        if(currentReverb>0.0001f && channels>=2) {
-            juce::Reverb::Parameters p; p.roomSize=0.55f; p.damping=0.35f;
-            p.wetLevel=currentReverb*0.65f; p.dryLevel=1.0f-currentReverb*0.25f; p.width=1.0f; p.freezeMode=0.0f;
-            reverb.setParameters(p);
-            reverb.processStereo(buffer->getWritePointer(0,info.startSample),
-                                 buffer->getWritePointer(1,info.startSample),info.numSamples);
-        }
-    }
-private:
-    std::shared_ptr<VideoState> state;
-    juce::AudioSource* input=nullptr;
-    juce::Reverb reverb;
-    juce::AudioBuffer<float> loop;
-    double sampleRate=44100.0;
-    int phaseInBeat=0,loopLength=1;
-    float currentReverb=0.0f,currentStutter=0.0f;
-    bool loopReady=false;
+ explicit AudioEffectsSource(std::shared_ptr<VideoState> s):state(std::move(s)){}
+ void setSource(juce::AudioSource* source){input=source;}
+ void prepareToPlay(int block,double rate) override {sampleRate=juce::jmax(8000.0,rate);if(input)input->prepareToPlay(block,rate);juce::Reverb::Parameters p;p.roomSize=.55f;p.damping=.35f;p.wetLevel=0;p.dryLevel=1;p.width=1;p.freezeMode=0;reverb.setParameters(p);reverb.reset();phase=0;currentGate=0;}
+ void releaseResources() override {if(input)input->releaseResources();reverb.reset();}
+ void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
+  if(!input){info.clearActiveBufferRegion();return;}input->getNextAudioBlock(info);auto* b=info.buffer;if(!b||info.numSamples<=0||b->getNumChannels()==0)return;
+  const float wet=juce::jlimit(0.0f,1.0f,state->reverbAmount.load()),size=juce::jlimit(0.0f,1.0f,state->reverbSize.load()),amount=juce::jlimit(0.0f,1.0f,state->stutterAmount.load());const int room=juce::jlimit(0,2,state->reverbStyle.load());const double bpm=juce::jlimit(40.0,240.0,(double)state->bpm.load());const int div=juce::jlimit(1,16,state->beatDivision.load());const int step=juce::jmax(1,juce::roundToInt(sampleRate*60.0/bpm/div));const int channels=b->getNumChannels();
+  for(int i=0;i<info.numSamples;++i){phase=(phase+1)%step;currentGate+=(amount-currentGate)*.004f;const float open=((float)phase/(float)step<.52f)?1.0f:0.0f;const float gain=1.0f-currentGate*(1.0f-open);for(int ch=0;ch<channels;++ch)b->setSample(ch,info.startSample+i,b->getSample(ch,info.startSample+i)*gain);}
+  if(channels>=2){juce::Reverb::Parameters p;p.roomSize=room==0?.28f+size*.28f:room==1?.55f+size*.35f:.78f+size*.20f;p.damping=room==0?.62f:room==1?.38f:.22f;p.wetLevel=wet*.65f;p.dryLevel=1.0f-wet*.25f;p.width=1;p.freezeMode=0;reverb.setParameters(p);reverb.processStereo(b->getWritePointer(0,info.startSample),b->getWritePointer(1,info.startSample),info.numSamples);}
+ }
+private:std::shared_ptr<VideoState> state;juce::AudioSource* input=nullptr;juce::Reverb reverb;double sampleRate=44100.0;int phase=0;float currentGate=0;
 };
-
 class VideoOutputView final : public juce::Component,
                                   private juce::Timer,
                                   private juce::AsyncUpdater
@@ -1702,10 +1651,12 @@ public:
         addAndMakeVisible(inputLabel);addAndMakeVisible(outputLabel);addAndMakeVisible(inputBox);addAndMakeVisible(outputBox);addAndMakeVisible(refresh);addAndMakeVisible(detectionMode);
         addAndMakeVisible(reverbName); addAndMakeVisible(stutterName);
         addAndMakeVisible(reverbLearn); addAndMakeVisible(stutterLearn);
-        addAndMakeVisible(reverbAmountSlider); addAndMakeVisible(stutterAmountSlider);
+        addAndMakeVisible(reverbAmountSlider); addAndMakeVisible(stutterAmountSlider); addAndMakeVisible(reverbSizeSlider); addAndMakeVisible(reverbStyleBox);
         addAndMakeVisible(bpmBox); addAndMakeVisible(divisionBox);
         reverbName.setText("RÉVERB",juce::dontSendNotification);
-        stutterName.setText("GROSSBEAT / STUTTER",juce::dontSendNotification);
+        reverbSizeSlider.setRange(0.0,1.0,0.01); reverbSizeSlider.setTextBoxStyle(juce::Slider::TextBoxRight,false,42,18); reverbSizeSlider.setValue(settings->getDoubleValue("reverbSize",0.5),juce::dontSendNotification); state->reverbSize.store((float)reverbSizeSlider.getValue());
+        reverbStyleBox.addItem("Room",1); reverbStyleBox.addItem("Hall",2); reverbStyleBox.addItem("Space",3); reverbStyleBox.setSelectedId(settings->getIntValue("reverbStyle",1),juce::dontSendNotification); state->reverbStyle.store(reverbStyleBox.getSelectedId()-1);
+        stutterName.setText("VOLUME RYTHMIQUE",juce::dontSendNotification);
         reverbLearn.setButtonText("Apprendre MIDI"); stutterLearn.setButtonText("Apprendre MIDI");
         for(auto* b:{&reverbLearn,&stutterLearn}) b->setTooltip("Clic gauche : apprendre un potentiomètre. Clic droit : désassigner.");
         reverbAmountSlider.setRange(0.0,1.0,0.01); stutterAmountSlider.setRange(0.0,1.0,0.01);
@@ -1728,6 +1679,8 @@ public:
         divisionBox.addItem("1/4",1); divisionBox.addItem("1/8",2); divisionBox.addItem("1/16",4); divisionBox.addItem("1/32",8);
         divisionBox.setSelectedId(state->beatDivision.load(),juce::dontSendNotification);
         reverbAmountSlider.onValueChange=[this]{state->reverbAmount.store((float)reverbAmountSlider.getValue());settings->setValue("reverbAmount",reverbAmountSlider.getValue());settings->saveIfNeeded();};
+        reverbSizeSlider.onValueChange=[this]{state->reverbSize.store((float)reverbSizeSlider.getValue());settings->setValue("reverbSize",reverbSizeSlider.getValue());settings->saveIfNeeded();};
+        reverbStyleBox.onChange=[this]{int v=reverbStyleBox.getSelectedId();if(v>0){state->reverbStyle.store(v-1);settings->setValue("reverbStyle",v);settings->saveIfNeeded();}};
         stutterAmountSlider.onValueChange=[this]{state->stutterAmount.store((float)stutterAmountSlider.getValue());settings->setValue("stutterAmount",stutterAmountSlider.getValue());settings->saveIfNeeded();};
         bpmBox.onChange=[this]{int v=bpmBox.getSelectedId();if(v<=0)v=bpmBox.getText().retainCharacters("0123456789").getIntValue();v=juce::jlimit(40,240,v);state->bpm.store((float)v);settings->setValue("audioBpm",v);settings->saveIfNeeded();};
         divisionBox.onChange=[this]{int v=divisionBox.getSelectedId();if(v>0){state->beatDivision.store(v);settings->setValue("beatDivision",v);settings->saveIfNeeded();}};
@@ -1909,12 +1862,12 @@ public:
          controls.removeFromTop(5);
         inputLabel.setBounds(controls.removeFromTop(20));inputBox.setBounds(controls.removeFromTop(28));controls.removeFromTop(5);
         outputLabel.setBounds(controls.removeFromTop(20));outputBox.setBounds(controls.removeFromTop(28));refresh.setBounds(controls.removeFromTop(30));audioOutputButton.setBounds(controls.removeFromTop(44));
-        auto audioPanel=fxArea.removeFromBottom(72).reduced(2);
+        auto audioPanel=fxArea.removeFromBottom(104).reduced(2);
         auto revCell=audioPanel.removeFromLeft(audioPanel.getWidth()/4).reduced(3);
         auto stutCell=audioPanel.removeFromLeft(audioPanel.getWidth()/3).reduced(3);
         auto bpmCell=audioPanel.removeFromLeft(audioPanel.getWidth()/2).reduced(3);
         auto divCell=audioPanel.reduced(3);
-        reverbName.setBounds(revCell.removeFromTop(18)); reverbAmountSlider.setBounds(revCell.removeFromTop(24)); reverbLearn.setBounds(revCell.removeFromTop(24));
+        reverbName.setBounds(revCell.removeFromTop(18)); reverbAmountSlider.setBounds(revCell.removeFromTop(22)); reverbSizeSlider.setBounds(revCell.removeFromTop(22)); reverbStyleBox.setBounds(revCell.removeFromTop(22)); reverbLearn.setBounds(revCell.removeFromTop(22));
         stutterName.setBounds(stutCell.removeFromTop(18)); stutterAmountSlider.setBounds(stutCell.removeFromTop(24)); stutterLearn.setBounds(stutCell.removeFromTop(24));
         bpmCell.removeFromTop(18); bpmBox.setBounds(bpmCell.removeFromTop(28));
         divCell.removeFromTop(18); divisionBox.setBounds(divCell.removeFromTop(28));
@@ -2374,8 +2327,8 @@ private:
     std::array<MidiLearnButton,EffectCount> effectLearnButtons;
     juce::Label reverbName,stutterName;
     MidiLearnButton reverbLearn,stutterLearn;
-    juce::Slider reverbAmountSlider,stutterAmountSlider;
-    juce::ComboBox bpmBox,divisionBox;
+    juce::Slider reverbAmountSlider,stutterAmountSlider,reverbSizeSlider;
+    juce::ComboBox reverbStyleBox,bpmBox,divisionBox;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
     juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,noteReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,fadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
 };
