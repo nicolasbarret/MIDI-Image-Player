@@ -447,7 +447,7 @@ public:
             const float relativeFloor[10]={0.62f,0.52f,0.42f,0.34f,0.27f,0.21f,0.16f,0.12f,0.085f,0.055f};
             const double minimumGap[10]={1.20,0.90,0.70,0.55,0.42,0.32,0.24,0.17,0.12,0.08};
             const int si=juce::jlimit(0,9,sensitivity-1);
-            double lastOnset=-minimumGap;
+            double lastOnset=-minimumGap[si];
             for(size_t i=1;i+1<envelope.size();++i){
                 const float level=envelope[i];
                 const double time=(double)i*0.01;
