@@ -1932,9 +1932,9 @@ private:
     void markProjectDirty(){projectDirty=true;nextAutoSaveMs=juce::Time::getMillisecondCounter()+1000;}
     void scanVst3Effects(){
         vstPluginChoice.clear(juce::dontSendNotification);
+        vstPluginDescriptions.clear();
         juce::AudioPluginFormatManager formats; formats.addDefaultFormats();
         juce::KnownPluginList found;
-        int itemId=1;
         for(int i=0;i<formats.getNumFormats();++i){
             auto* format=formats.getFormat(i);
             if(format==nullptr || !format->getName().containsIgnoreCase("VST3")) continue;
@@ -1942,13 +1942,18 @@ private:
             juce::String path;
             while(scanner.scanNextFile(true,path)) {}
         }
+        int itemId=1;
         for(const auto& description:found.getTypes()){
+            vstPluginDescriptions.add(description);
             vstPluginChoice.addItem(description.name+"  ["+description.manufacturerName+"]",itemId++);
         }
-        if(found.getNumTypes()==0)
+        if(vstPluginDescriptions.isEmpty()){
             vstPluginChoice.addItem("Aucun VST3 trouvé",1);
+            videoStatus.setText("Aucun plugin VST3 détecté dans les dossiers standards.",juce::dontSendNotification);
+            return;
+        }
         vstPluginChoice.setSelectedId(1,juce::dontSendNotification);
-        videoStatus.setText(juce::String(found.getNumTypes())+" plugin(s) VST3 détecté(s). Le chargement audio sera ajouté à l'étape suivante.",juce::dontSendNotification);
+        videoStatus.setText(juce::String(vstPluginDescriptions.size())+" VST3 détecté(s). Sélectionne un plugin dans la liste.",juce::dontSendNotification);
     }
     void timerCallback() override {
         if(outputWindow && outputWindow->isVisible()){
@@ -2391,7 +2396,7 @@ private:
     juce::Slider reverbAmountSlider,stutterAmountSlider,reverbSizeSlider;
     juce::ComboBox reverbStyleBox,bpmBox,divisionBox;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
-    juce::TextButton vstScanButton; juce::ComboBox vstPluginChoice; juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
+    juce::TextButton vstScanButton; juce::ComboBox vstPluginChoice; juce::Array<juce::PluginDescription> vstPluginDescriptions; juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
 };
 
 class MainWindow final : public juce::DocumentWindow {
