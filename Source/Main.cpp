@@ -1281,6 +1281,7 @@ public:
  explicit AudioEffectsSource(std::shared_ptr<VideoState> s):state(std::move(s)){pluginFormats.addDefaultFormats();}
  void setSource(juce::AudioSource* source){input=source;}
  juce::String loadVst3(const juce::PluginDescription& d){juce::String error;auto candidate=pluginFormats.createPluginInstance(d,sampleRate,512,error);if(!candidate)return "Échec du chargement : "+error;candidate->setPlayConfigDetails(2,2,sampleRate,512);candidate->prepareToPlay(sampleRate,512);const juce::ScopedLock sl(pluginLock);if(plugin)plugin->releaseResources();plugin=std::move(candidate);return "VST3 chargé : "+d.name;}
+ void unloadVst3(){const juce::ScopedLock sl(pluginLock);if(plugin)plugin->releaseResources();plugin.reset();}
  void prepareToPlay(int block,double rate) override {sampleRate=juce::jmax(8000.0,rate);if(input)input->prepareToPlay(block,rate);juce::Reverb::Parameters p;p.roomSize=.55f;p.damping=.35f;p.wetLevel=0;p.dryLevel=1;p.width=1;p.freezeMode=0;reverb.setParameters(p);reverb.reset();phase=0;currentGate=0;}
  void releaseResources() override {if(input)input->releaseResources();reverb.reset();}
  void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
@@ -1500,6 +1501,7 @@ public:
     }
 
     juce::String loadVst3(const juce::PluginDescription& d) { return effectsSource.loadVst3(d); }
+    void unloadVst3() { effectsSource.unloadVst3(); }
 
     void configureAudio() {
         juce::DialogWindow::LaunchOptions options;
@@ -1629,6 +1631,7 @@ public:
     double videoDuration() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->duration(); return 0.0; }
     juce::String videoDiagnostic() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->diagnostic(); return "Sortie OBS non ouverte"; }
     juce::String loadVst3(const juce::PluginDescription& d) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->loadVst3(d); return "Sortie audio indisponible."; }
+    void unloadVst3() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->unloadVst3(); }
     void configureAudio() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->configureAudio(); }
     juce::StringArray availableAudioOutputs() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->availableAudioOutputs(); return {}; }
     juce::String currentAudioOutput() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->currentAudioOutput(); return {}; }
@@ -1935,7 +1938,7 @@ private:
     double lastTimelineDuration=0.0;
     bool timelineDurationNeedsUpdate(double duration) const { return std::abs(duration - lastTimelineDuration) > 0.02; }
     void markProjectDirty(){projectDirty=true;nextAutoSaveMs=juce::Time::getMillisecondCounter()+1000;}
-    void loadSelectedVst3(){const int index=vstPluginChoice.getSelectedId()-1;if(index<0||index>=vstPluginDescriptions.size())return;ensureOutputWindow();videoStatus.setText(outputWindow->loadVst3(vstPluginDescriptions.getReference(index)),juce::dontSendNotification);}
+    void loadSelectedVst3(){const int selected=vstPluginChoice.getSelectedId();ensureOutputWindow();if(selected==1){outputWindow->unloadVst3();videoStatus.setText("Effet VST3 désactivé.",juce::dontSendNotification);return;}const int index=selected-2;if(index<0||index>=vstPluginDescriptions.size())return;videoStatus.setText(outputWindow->loadVst3(vstPluginDescriptions.getReference(index)),juce::dontSendNotification);}
     void scanVst3Effects(){
         vstPluginChoice.clear(juce::dontSendNotification);
         vstPluginDescriptions.clear();
@@ -1948,18 +1951,20 @@ private:
             juce::String path;
             while(scanner.scanNextFile(true,path)) {}
         }
-        int itemId=1;
+        vstPluginChoice.addItem("Aucun effet VST3 (désactivé)",1);
+        int itemId=2;
         for(const auto& description:found.getTypes()){
             vstPluginDescriptions.add(description);
             vstPluginChoice.addItem(description.name+"  ["+description.manufacturerName+"]",itemId++);
         }
         if(vstPluginDescriptions.isEmpty()){
-            vstPluginChoice.addItem("Aucun VST3 trouvé",1);
-            videoStatus.setText("Aucun plugin VST3 détecté dans les dossiers standards.",juce::dontSendNotification);
+            vstPluginChoice.setSelectedId(1,juce::dontSendNotification);
+            videoStatus.setText("Aucun VST3 détecté. L'audio reste sans effet VST3.",juce::dontSendNotification);
             return;
         }
         vstPluginChoice.setSelectedId(1,juce::dontSendNotification);
         loadSelectedVst3();
+        videoStatus.setText(juce::String(vstPluginDescriptions.size())+" VST3 détecté(s). Choisis un effet dans la liste.",juce::dontSendNotification);
     }
     void timerCallback() override {
         if(outputWindow && outputWindow->isVisible()){
