@@ -1278,17 +1278,19 @@ private:
 
 class AudioEffectsSource final : public juce::AudioSource {
 public:
- explicit AudioEffectsSource(std::shared_ptr<VideoState> s):state(std::move(s)){}
+ explicit AudioEffectsSource(std::shared_ptr<VideoState> s):state(std::move(s)){pluginFormats.addDefaultFormats();}
  void setSource(juce::AudioSource* source){input=source;}
+ juce::String loadVst3(const juce::PluginDescription& d){juce::String error;auto candidate=pluginFormats.createPluginInstance(d,sampleRate,512,error);if(!candidate)return "Échec du chargement : "+error;candidate->setPlayConfigDetails(2,2,sampleRate,512);candidate->prepareToPlay(sampleRate,512);const juce::ScopedLock sl(pluginLock);if(plugin)plugin->releaseResources();plugin=std::move(candidate);return "VST3 chargé : "+d.name;}
  void prepareToPlay(int block,double rate) override {sampleRate=juce::jmax(8000.0,rate);if(input)input->prepareToPlay(block,rate);juce::Reverb::Parameters p;p.roomSize=.55f;p.damping=.35f;p.wetLevel=0;p.dryLevel=1;p.width=1;p.freezeMode=0;reverb.setParameters(p);reverb.reset();phase=0;currentGate=0;}
  void releaseResources() override {if(input)input->releaseResources();reverb.reset();}
  void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
   if(!input){info.clearActiveBufferRegion();return;}input->getNextAudioBlock(info);auto* b=info.buffer;if(!b||info.numSamples<=0||b->getNumChannels()==0)return;
   const float wet=juce::jlimit(0.0f,1.0f,state->reverbAmount.load()),size=juce::jlimit(0.0f,1.0f,state->reverbSize.load()),amount=juce::jlimit(0.0f,1.0f,state->stutterAmount.load());const int room=juce::jlimit(0,2,state->reverbStyle.load());const double bpm=juce::jlimit(40.0,240.0,(double)state->bpm.load());const int div=juce::jlimit(1,16,state->beatDivision.load());const int step=juce::jmax(1,juce::roundToInt(sampleRate*60.0/bpm/div));const int channels=b->getNumChannels();
   for(int i=0;i<info.numSamples;++i){phase=(phase+1)%step;currentGate+=(amount-currentGate)*.004f;const float open=((float)phase/(float)step<.52f)?1.0f:0.0f;const float gain=1.0f-currentGate*(1.0f-open);for(int ch=0;ch<channels;++ch)b->setSample(ch,info.startSample+i,b->getSample(ch,info.startSample+i)*gain);}
+  {const juce::ScopedLock pluginGuard(pluginLock);if(plugin){juce::MidiBuffer midi;plugin->processBlock(*b,midi);}}
   if(channels>=2){juce::Reverb::Parameters p;p.roomSize=room==0?.28f+size*.28f:room==1?.55f+size*.35f:.78f+size*.20f;p.damping=room==0?.62f:room==1?.38f:.22f;p.wetLevel=wet*.65f;p.dryLevel=1.0f-wet*.25f;p.width=1;p.freezeMode=0;reverb.setParameters(p);reverb.processStereo(b->getWritePointer(0,info.startSample),b->getWritePointer(1,info.startSample),info.numSamples);}
  }
-private:std::shared_ptr<VideoState> state;juce::AudioSource* input=nullptr;juce::Reverb reverb;double sampleRate=44100.0;int phase=0;float currentGate=0;
+private:std::shared_ptr<VideoState> state;juce::AudioSource* input=nullptr;juce::Reverb reverb;juce::AudioPluginFormatManager pluginFormats;juce::CriticalSection pluginLock;std::unique_ptr<juce::AudioPluginInstance> plugin;double sampleRate=44100.0;int phase=0;float currentGate=0;
 };
 class VideoOutputView final : public juce::Component,
                                   private juce::Timer,
@@ -1497,6 +1499,8 @@ public:
         return audioDeviceManager.setAudioDeviceSetup(setup, true);
     }
 
+    juce::String loadVst3(const juce::PluginDescription& d) { return effectsSource.loadVst3(d); }
+
     void configureAudio() {
         juce::DialogWindow::LaunchOptions options;
         options.dialogTitle="Sortie audio active : " + currentAudioOutput();
@@ -1624,6 +1628,7 @@ public:
     double videoPosition() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->position(); return 0.0; }
     double videoDuration() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->duration(); return 0.0; }
     juce::String videoDiagnostic() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->diagnostic(); return "Sortie OBS non ouverte"; }
+    juce::String loadVst3(const juce::PluginDescription& d) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->loadVst3(d); return "Sortie audio indisponible."; }
     void configureAudio() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->configureAudio(); }
     juce::StringArray availableAudioOutputs() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->availableAudioOutputs(); return {}; }
     juce::String currentAudioOutput() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->currentAudioOutput(); return {}; }
@@ -1651,7 +1656,7 @@ public:
         timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
         addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);
-        addAndMakeVisible(vstScanButton); addAndMakeVisible(vstPluginChoice); vstScanButton.setButtonText("Scanner les VST3"); vstScanButton.onClick=[this]{ scanVst3Effects(); };
+        addAndMakeVisible(vstScanButton); addAndMakeVisible(vstPluginChoice); vstScanButton.setButtonText("Scanner les VST3"); vstScanButton.onClick=[this]{ scanVst3Effects(); }; vstPluginChoice.onChange=[this]{ loadSelectedVst3(); };
         addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
@@ -1930,6 +1935,7 @@ private:
     double lastTimelineDuration=0.0;
     bool timelineDurationNeedsUpdate(double duration) const { return std::abs(duration - lastTimelineDuration) > 0.02; }
     void markProjectDirty(){projectDirty=true;nextAutoSaveMs=juce::Time::getMillisecondCounter()+1000;}
+    void loadSelectedVst3(){const int index=vstPluginChoice.getSelectedId()-1;if(index<0||index>=vstPluginDescriptions.size())return;ensureOutputWindow();videoStatus.setText(outputWindow->loadVst3(vstPluginDescriptions.getReference(index)),juce::dontSendNotification);}
     void scanVst3Effects(){
         vstPluginChoice.clear(juce::dontSendNotification);
         vstPluginDescriptions.clear();
@@ -1953,7 +1959,7 @@ private:
             return;
         }
         vstPluginChoice.setSelectedId(1,juce::dontSendNotification);
-        videoStatus.setText(juce::String(vstPluginDescriptions.size())+" VST3 détecté(s). Sélectionne un plugin dans la liste.",juce::dontSendNotification);
+        loadSelectedVst3();
     }
     void timerCallback() override {
         if(outputWindow && outputWindow->isVisible()){
