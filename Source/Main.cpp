@@ -1276,14 +1276,23 @@ private:
 
 
 
+class Vst3EditorWindow final : public juce::DocumentWindow
+{
+public:
+ explicit Vst3EditorWindow(juce::AudioProcessorEditor* editor):juce::DocumentWindow("Interface de l'effet VST3",juce::Colour(0xff101010),closeButton){setUsingNativeTitleBar(true);setResizable(true,true);setContentNonOwned(editor,true);centreAroundComponent(nullptr,editor?editor->getWidth():640,editor?editor->getHeight():420);}
+ void closeButtonPressed() override {setVisible(false);}
+};
+
 class AudioEffectsSource final : public juce::AudioSource {
 public:
  explicit AudioEffectsSource(std::shared_ptr<VideoState> s):state(std::move(s)){pluginFormats.addDefaultFormats();}
  void setSource(juce::AudioSource* source){input=source;}
  juce::String loadVst3(const juce::PluginDescription& d){juce::String error;auto candidate=pluginFormats.createPluginInstance(d,sampleRate,512,error);if(!candidate)return "Échec du chargement : "+error;candidate->setPlayConfigDetails(2,2,sampleRate,512);candidate->prepareToPlay(sampleRate,512);const juce::ScopedLock sl(pluginLock);if(plugin)plugin->releaseResources();plugin=std::move(candidate);return "VST3 chargé : "+d.name;}
  void unloadVst3(){const juce::ScopedLock sl(pluginLock);if(plugin)plugin->releaseResources();plugin.reset();}
- void prepareToPlay(int block,double rate) override {sampleRate=juce::jmax(8000.0,rate);if(input)input->prepareToPlay(block,rate);juce::Reverb::Parameters p;p.roomSize=.55f;p.damping=.35f;p.wetLevel=0;p.dryLevel=1;p.width=1;p.freezeMode=0;reverb.setParameters(p);reverb.reset();phase=0;currentGate=0;}
- void releaseResources() override {if(input)input->releaseResources();reverb.reset();}
+ juce::AudioProcessorEditor* createPluginEditor(){const juce::ScopedLock sl(pluginLock);return plugin?plugin->createEditorIfNeeded():nullptr;}
+ bool hasPluginEditor() const {const juce::ScopedLock sl(pluginLock);return plugin && plugin->hasEditor();}
+ void prepareToPlay(int block,double rate) override {sampleRate=juce::jmax(8000.0,rate);if(input)input->prepareToPlay(block,rate);{const juce::ScopedLock sl(pluginLock);if(plugin){plugin->releaseResources();plugin->setRateAndBufferSizeDetails(sampleRate,block);plugin->prepareToPlay(sampleRate,block);}}juce::Reverb::Parameters p;p.roomSize=.55f;p.damping=.35f;p.wetLevel=0;p.dryLevel=1;p.width=1;p.freezeMode=0;reverb.setParameters(p);reverb.reset();phase=0;currentGate=0;}
+ void releaseResources() override {if(input)input->releaseResources();{const juce::ScopedLock sl(pluginLock);if(plugin)plugin->releaseResources();}reverb.reset();}
  void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
   if(!input){info.clearActiveBufferRegion();return;}input->getNextAudioBlock(info);auto* b=info.buffer;if(!b||info.numSamples<=0||b->getNumChannels()==0)return;
   const float wet=juce::jlimit(0.0f,1.0f,state->reverbAmount.load()),size=juce::jlimit(0.0f,1.0f,state->reverbSize.load()),amount=juce::jlimit(0.0f,1.0f,state->stutterAmount.load());const int room=juce::jlimit(0,2,state->reverbStyle.load());const double bpm=juce::jlimit(40.0,240.0,(double)state->bpm.load());const int div=juce::jlimit(1,16,state->beatDivision.load());const int step=juce::jmax(1,juce::roundToInt(sampleRate*60.0/bpm/div));const int channels=b->getNumChannels();
@@ -1332,6 +1341,7 @@ public:
 
     ~VideoOutputView() override
     {
+        closeVst3Editor();
         cancelPendingUpdate();
         sourceVideo.stop();
         sourceVideo.unload();
@@ -1500,8 +1510,9 @@ public:
         return audioDeviceManager.setAudioDeviceSetup(setup, true);
     }
 
-    juce::String loadVst3(const juce::PluginDescription& d) { return effectsSource.loadVst3(d); }
-    void unloadVst3() { effectsSource.unloadVst3(); }
+    juce::String loadVst3(const juce::PluginDescription& d) { closeVst3Editor(); return effectsSource.loadVst3(d); }
+    void unloadVst3() { closeVst3Editor(); effectsSource.unloadVst3(); }
+    juce::String openVst3Editor() { closeVst3Editor(); if(!effectsSource.hasPluginEditor()) return "Cet effet VST3 ne fournit pas d'interface graphique."; auto* editor=effectsSource.createPluginEditor(); if(!editor) return "Impossible d'ouvrir l'interface de cet effet VST3."; vstEditorWindow=std::make_unique<Vst3EditorWindow>(editor); vstEditorWindow->setVisible(true); vstEditorWindow->toFront(true); return "Interface VST3 ouverte."; }
 
     void configureAudio() {
         juce::DialogWindow::LaunchOptions options;
@@ -1516,6 +1527,7 @@ public:
     }
 
 private:
+    void closeVst3Editor(){if(vstEditorWindow){vstEditorWindow->setContentNonOwned(nullptr,false);vstEditorWindow.reset();}}
     void syncFile()
     {
         juce::File file;
@@ -1610,6 +1622,7 @@ private:
     TimelineAudioSource timelineAudioSource;
     juce::MixerAudioSource audioMixer;
     AudioEffectsSource effectsSource{state};
+    std::unique_ptr<Vst3EditorWindow> vstEditorWindow;
      juce::AudioDeviceManager audioDeviceManager;
     juce::AudioSourcePlayer audioSourcePlayer;
 };
@@ -1632,6 +1645,7 @@ public:
     juce::String videoDiagnostic() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->diagnostic(); return "Sortie OBS non ouverte"; }
     juce::String loadVst3(const juce::PluginDescription& d) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->loadVst3(d); return "Sortie audio indisponible."; }
     void unloadVst3() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->unloadVst3(); }
+    juce::String openVst3Editor() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->openVst3Editor(); return "Sortie audio indisponible."; }
     void configureAudio() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->configureAudio(); }
     juce::StringArray availableAudioOutputs() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->availableAudioOutputs(); return {}; }
     juce::String currentAudioOutput() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->currentAudioOutput(); return {}; }
@@ -1659,7 +1673,7 @@ public:
         timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
         addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);
-        addAndMakeVisible(vstScanButton); addAndMakeVisible(vstPluginChoice); vstScanButton.setButtonText("Scanner les VST3"); vstScanButton.onClick=[this]{ scanVst3Effects(); }; vstPluginChoice.onChange=[this]{ loadSelectedVst3(); };
+        addAndMakeVisible(vstScanButton); addAndMakeVisible(vstPluginChoice); addAndMakeVisible(vstEditorButton); vstScanButton.setButtonText("Scanner les VST3"); vstEditorButton.setButtonText("Interface VST3"); vstScanButton.onClick=[this]{ scanVst3Effects(); }; vstPluginChoice.onChange=[this]{ loadSelectedVst3(); }; vstEditorButton.onClick=[this]{ ensureOutputWindow(); videoStatus.setText(outputWindow->openVst3Editor(),juce::dontSendNotification); };
         addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
@@ -1897,6 +1911,7 @@ public:
         saveAsProject.setBounds(projectBar.removeFromLeft(145));
         projectBar.removeFromLeft(7); vstScanButton.setBounds(projectBar.removeFromLeft(150));
         vstPluginChoice.setBounds(projectBar.removeFromLeft(230));
+        projectBar.removeFromLeft(7); vstEditorButton.setBounds(projectBar.removeFromLeft(130));
         a.removeFromTop(8);
         auto top=a.removeFromTop(260);
         auto fxArea=top.removeFromRight(760).reduced(8);
@@ -2407,7 +2422,7 @@ private:
     juce::Slider reverbAmountSlider,stutterAmountSlider,reverbSizeSlider;
     juce::ComboBox reverbStyleBox,bpmBox,divisionBox;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
-    juce::TextButton vstScanButton; juce::ComboBox vstPluginChoice; juce::Array<juce::PluginDescription> vstPluginDescriptions; juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
+    juce::TextButton vstScanButton, vstEditorButton; juce::ComboBox vstPluginChoice; juce::Array<juce::PluginDescription> vstPluginDescriptions; juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
 };
 
 class MainWindow final : public juce::DocumentWindow {
