@@ -1651,6 +1651,7 @@ public:
         timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
         addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);
+        addAndMakeVisible(vstScanButton); vstScanButton.setButtonText("Scanner les VST3"); vstScanButton.onClick=[this]{ scanVst3Effects(); };
         addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
@@ -1886,6 +1887,7 @@ public:
         openProject.setBounds(projectBar.removeFromLeft(130));projectBar.removeFromLeft(7);
         saveProject.setBounds(projectBar.removeFromLeft(115));projectBar.removeFromLeft(7);
         saveAsProject.setBounds(projectBar.removeFromLeft(145));
+        projectBar.removeFromLeft(7); vstScanButton.setBounds(projectBar.removeFromLeft(150));
         a.removeFromTop(8);
         auto top=a.removeFromTop(260);
         auto fxArea=top.removeFromRight(760).reduced(8);
@@ -1927,6 +1929,21 @@ private:
     double lastTimelineDuration=0.0;
     bool timelineDurationNeedsUpdate(double duration) const { return std::abs(duration - lastTimelineDuration) > 0.02; }
     void markProjectDirty(){projectDirty=true;nextAutoSaveMs=juce::Time::getMillisecondCounter()+1000;}
+    void scanVst3Effects(){
+        juce::AudioPluginFormatManager formats; formats.addDefaultFormats();
+        juce::KnownPluginList found;
+        juce::String report;
+        for(int i=0;i<formats.getNumFormats();++i){
+            auto* format=formats.getFormat(i);
+            if(format==nullptr || !format->getName().containsIgnoreCase("VST3")) continue;
+            juce::PluginDirectoryScanner scanner(found,*format,format->getDefaultLocationsToSearch(),true,{});
+            juce::String path;
+            while(scanner.scanNextFile(true,path)) {}
+            for(const auto& d:found.getTypes()) report += d.name + "  [" + d.manufacturerName + "]\\n";
+        }
+        if(report.isEmpty()) report="Aucun effet VST3 détecté dans les emplacements standards. Vérifie que les plugins VST3 sont installés.";
+        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,"Résultat du scan VST3",report);
+    }
     void timerCallback() override {
         if(outputWindow && outputWindow->isVisible()){
             double p=outputWindow->videoPosition();
@@ -2368,7 +2385,7 @@ private:
     juce::Slider reverbAmountSlider,stutterAmountSlider,reverbSizeSlider;
     juce::ComboBox reverbStyleBox,bpmBox,divisionBox;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
-    juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
+    juce::TextButton vstScanButton; juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
 };
 
 class MainWindow final : public juce::DocumentWindow {
