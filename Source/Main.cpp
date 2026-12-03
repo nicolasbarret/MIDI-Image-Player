@@ -1476,6 +1476,7 @@ public:
 
         audioMixer.addInputSource(&audioClipSource, false);
         audioMixer.addInputSource(&timelineAudioSource, false);
+        audioMixer.addInputSource(&riffAudioSource, false);
         effectsSource.setSource(&audioMixer);
         // The effects stage is inserted after the two audio sources and before the device output.
         audioSourcePlayer.setSource(&effectsSource);
@@ -1500,6 +1501,7 @@ public:
          audioDeviceManager.removeAudioCallback(&audioSourcePlayer);
         audioSourcePlayer.setSource(nullptr);
         audioMixer.removeAllInputs();
+        riffAudioSource.releaseResources();
         effectsSource.releaseResources();
         timelineAudioSource.releaseResources();
 
@@ -1767,6 +1769,7 @@ private:
     double clipPreviewDuration=2.0;
     ClipAudioSource audioClipSource;
     TimelineAudioSource timelineAudioSource;
+    RiffSequencerAudioSource riffAudioSource{state};
     juce::MixerAudioSource audioMixer;
     AudioEffectsSource effectsSource{state};
      juce::AudioDeviceManager audioDeviceManager;
