@@ -1988,7 +1988,7 @@ public:
         timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
         addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);
-        addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
+        addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
         saveProject.setButtonText("Enregistrer");saveProject.onClick=[this]{saveProjectAction();};
@@ -2000,7 +2000,7 @@ public:
             riffWindow->setVisible(true);
             riffWindow->toFront(true);
         };
-        for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&openVideo,&play,&pause,&stop,&panicButton,&addMarker,&eraseMarker,&autoMarkerButton,&refresh,&outputButton,&audioOutputButton,&preloadClipButton,&preloadAllButton}) {
+        for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&openVideo,&play,&pause,&stop,&panicButton,&addMarker,&eraseMarker,&autoMarkerButton,&clearAllMarkersButton,&undoMarkersButton,&redoMarkersButton,&refresh,&outputButton,&audioOutputButton,&preloadClipButton,&preloadAllButton}) {
             b->setColour(juce::TextButton::buttonColourId,juce::Colour(0xff101610));
             b->setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff39ff14).withAlpha(0.22f));
             b->setColour(juce::TextButton::textColourOffId,juce::Colour(0xfff4fff2));
@@ -2115,7 +2115,10 @@ public:
          stop.setButtonText("STOP");stop.onClick=[this]{if(outputWindow){outputWindow->stopVideo();videoStatus.setText("Lecture arrêtée",juce::dontSendNotification);}};
         panicButton.setButtonText("PANIC");panicButton.setTooltip("Arrêt immédiat du son, de la vidéo et des déclenchements en attente.");panicButton.onClick=[this]{if(outputWindow)outputWindow->panic();{const juce::ScopedLock sl(state->lock);state->pendingTriggers.clear();state->pendingNoteOffs.clear();}videoStatus.setText("PANIC : son et vidéo arrêtés",juce::dontSendNotification);};
         addMarker.setButtonText("Ajouter un repère à la position");addMarker.onClick=[this]{addCurrentMarker();};
-        autoMarkerButton.setButtonText("Détection automatique");autoMarkerButton.onClick=[this]{startWaveformAnalysis(true);};
+        autoMarkerButton.setButtonText("Détecter / compléter");autoMarkerButton.onClick=[this]{startWaveformAnalysis(true);};
+         clearAllMarkersButton.setButtonText("Effacer toutes les détections");clearAllMarkersButton.onClick=[this]{clearAllDetectedMarkers();};
+         undoMarkersButton.setButtonText("Annuler");undoMarkersButton.onClick=[this]{undoMarkerChange();};
+         redoMarkersButton.setButtonText("Rétablir");redoMarkersButton.onClick=[this]{redoMarkerChange();};
         detectionMode.addItem("Début de montée",1);detectionMode.addItem("Pics forts",2);detectionMode.addItem("Notes / syllabes",3);detectionMode.setSelectedId(settings->getIntValue("detectionMode",1),juce::dontSendNotification);
         detectionMode.onChange=[this]{settings->setValue("detectionMode",detectionMode.getSelectedId());settings->saveIfNeeded();};
         for(int level=1;level<=10;++level)detectionSensitivity.addItem(juce::String(level),level);
@@ -2168,7 +2171,7 @@ public:
         refresh.setButtonText("Actualiser");refresh.onClick=[this]{refreshMidi();};inputBox.onChange=[this]{selectInput();};outputBox.onChange=[this]{selectOutput();};
         outputButton.setButtonText("Ouvrir la sortie vidéo OBS");outputButton.onClick=[this]{ensureOutputWindow();outputWindow->setVisible(true);outputWindow->toFront(true);};
         audioOutputButton.setButtonText("Configurer la sortie audio");audioOutputButton.onClick=[this]{ensureOutputWindow();outputWindow->configureAudio();};
-        refreshMidi();ensureOutputWindow();setSize(1920,1080);
+        refreshMidi();ensureOutputWindow();resetMarkerHistory();setSize(1920,1080);
         auto recovery=recoveryProjectFile();
         bool restoredProject = false;
         if(recovery.existsAsFile() && recovery.getSize()>0) {
@@ -2271,14 +2274,73 @@ public:
             effectLearnButtons[(size_t)i].setBounds(cell.removeFromTop(22));
         }
         a.removeFromTop(8);auto timelineHead=a.removeFromTop(32);addMarker.setBounds(timelineHead.removeFromLeft(220));timelineHead.removeFromLeft(8);eraseMarker.setBounds(timelineHead.removeFromLeft(160));timelineHead.removeFromLeft(8);autoMarkerButton.setBounds(timelineHead.removeFromLeft(170));timelineHead.removeFromLeft(6);detectionMode.setBounds(timelineHead.removeFromLeft(150));timelineHead.removeFromLeft(6);detectionSensitivity.setBounds(timelineHead.removeFromLeft(105));timelineHead.removeFromLeft(8);noteChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);octaveChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);clipDurationChoice.setBounds(timelineHead.removeFromLeft(95));timelineHead.removeFromLeft(8);preloadClipButton.setBounds(timelineHead.removeFromLeft(190));timelineHead.removeFromLeft(6);preloadAllButton.setBounds(timelineHead.removeFromLeft(175));timelineHead.removeFromLeft(6);unloadAllButton.setBounds(timelineHead.removeFromLeft(175));
+         a.removeFromTop(5);auto markerTools=a.removeFromTop(28);clearAllMarkersButton.setBounds(markerTools.removeFromLeft(190));markerTools.removeFromLeft(8);undoMarkersButton.setBounds(markerTools.removeFromLeft(110));markerTools.removeFromLeft(6);redoMarkersButton.setBounds(markerTools.removeFromLeft(110));
         a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);preloadProgressBar.setBounds(preloadRow.removeFromLeft(250));preloadRow.removeFromLeft(10);preloadStatusLabel.setBounds(preloadRow);
         a.removeFromTop(5);timelineViewport.setBounds(a.removeFromTop(juce::jmax(260,a.getHeight()-48)));timeline.setSize(timelineViewport.getWidth(),timeline.requiredHeight());a.removeFromTop(8);
         outputButton.setBounds(a.removeFromTop(38).withWidth(250));
     }
 private:
+    using MarkerSnapshot = std::array<std::vector<double>,MaxNotes>;
+    MarkerSnapshot markerHistoryCurrent{};
+    std::deque<MarkerSnapshot> markerUndoHistory, markerRedoHistory;
+    bool markerHistoryInitialized=false;
     double lastTimelineDuration=0.0;
     bool timelineDurationNeedsUpdate(double duration) const { return std::abs(duration - lastTimelineDuration) > 0.02; }
     void markProjectDirty(){projectDirty=true;nextAutoSaveMs=juce::Time::getMillisecondCounter()+1000;}
+    MarkerSnapshot snapshotMarkers() const {
+        MarkerSnapshot snapshot;
+        const juce::ScopedLock sl(state->lock);
+        snapshot=state->markers;
+        return snapshot;
+    }
+    void resetMarkerHistory() {
+        markerHistoryCurrent=snapshotMarkers();
+        markerUndoHistory.clear();
+        markerRedoHistory.clear();
+        markerHistoryInitialized=true;
+    }
+    void persistMarkerSnapshot(const MarkerSnapshot& snapshot) {
+        {
+            const juce::ScopedLock sl(state->lock);
+            state->markers=snapshot;
+            for(int i=0;i<MaxNotes;++i)
+                settings->setValue("markers"+juce::String(i),markerString(state->markers[(size_t)i]));
+        }
+        settings->saveIfNeeded();
+        markProjectDirty();
+        if(outputWindow) outputWindow->clearPreparedClips();
+        timeline.repaint();
+    }
+    void clearAllDetectedMarkers() {
+        const auto before=snapshotMarkers();
+        bool any=false;
+        for(const auto& note:before) if(!note.empty()){any=true;break;}
+        if(!any){videoStatus.setText("Aucune détection à effacer.",juce::dontSendNotification);return;}
+        {
+            const juce::ScopedLock sl(state->lock);
+            for(auto& note:state->markers) note.clear();
+        }
+        saveMarkers();
+        videoStatus.setText("Toutes les détections ont été effacées. Utilise Annuler pour les restaurer.",juce::dontSendNotification);
+    }
+    void undoMarkerChange() {
+        if(markerUndoHistory.empty()){videoStatus.setText("Rien à annuler.",juce::dontSendNotification);return;}
+        markerRedoHistory.push_back(snapshotMarkers());
+        auto previous=markerUndoHistory.back();
+        markerUndoHistory.pop_back();
+        markerHistoryCurrent=previous;
+        persistMarkerSnapshot(previous);
+        videoStatus.setText("Dernière modification des repères annulée.",juce::dontSendNotification);
+    }
+    void redoMarkerChange() {
+        if(markerRedoHistory.empty()){videoStatus.setText("Rien à rétablir.",juce::dontSendNotification);return;}
+        markerUndoHistory.push_back(snapshotMarkers());
+        auto next=markerRedoHistory.back();
+        markerRedoHistory.pop_back();
+        markerHistoryCurrent=next;
+        persistMarkerSnapshot(next);
+        videoStatus.setText("Modification des repères rétablie.",juce::dontSendNotification);
+    }
     void timerCallback() override {
         if(outputWindow && outputWindow->isVisible()){
             double p=outputWindow->videoPosition();
@@ -2368,13 +2430,18 @@ private:
     void applyDetectedMarkers()
     {
         if(detectedOnsets.empty()){videoStatus.setText("Aucune attaque nette dans la zone sélectionnée. Essaie une autre sensibilité ou une autre portion.",juce::dontSendNotification);return;}
-        int assigned=0, firstAssigned=-1, lastAssigned=-1, activeNotes=1;
+        int assigned=0, firstAssigned=-1, lastAssigned=-1, activeNotes=1, duplicatesSkipped=0;
         {
             const juce::ScopedLock sl(state->lock);
             activeNotes=juce::jmin((int)state->markers.size(),state->octaveCount*PitchCount);
             int nextFree=0;
             for(double onset:detectedOnsets)
             {
+                bool alreadyAssigned=false;
+                for(int note=0;note<activeNotes && !alreadyAssigned;++note)
+                    for(double existing:state->markers[(size_t)note])
+                        if(std::abs(existing-onset)<0.06){alreadyAssigned=true;break;}
+                if(alreadyAssigned){++duplicatesSkipped;continue;}
                 while(nextFree<activeNotes&&!state->markers[(size_t)nextFree].empty())++nextFree;
                 if(nextFree>=activeNotes)break;
                 state->markers[(size_t)nextFree].push_back(onset);
@@ -2389,7 +2456,8 @@ private:
         const auto range=timeline.getAnalysisRange();
         videoStatus.setText("Portion analysée : "+juce::String(range.first,2)+" à "+juce::String(range.second,2)+" s. "
             +juce::String(assigned)+" notes ajoutées de "+noteLabel(firstAssigned)+" à "+noteLabel(lastAssigned)
-            +(detectedOnsets.size()>(size_t)assigned?" ("+juce::String((int)detectedOnsets.size()-assigned)+" attaques non attribuées, faute de notes libres).":"."),
+            +(detectedOnsets.size()>(size_t)(assigned+duplicatesSkipped)?" ("+juce::String((int)detectedOnsets.size()-assigned-duplicatesSkipped)+" attaques non attribuées, faute de notes libres).":".")
+            +(duplicatesSkipped>0?" "+juce::String(duplicatesSkipped)+" attaque(s) déjà attribuée(s) ignorée(s).":""),
             juce::dontSendNotification);
         setPreloadMessage("Détection ajoutée sans effacer les portions précédentes. Précharge les notes nécessaires.");
     }
@@ -2692,12 +2760,14 @@ private:
         }
         timeline.refreshHeight(); timelineViewport.setViewPosition(0,0);
         timeline.setDuration(state->duration>0.0?state->duration:60.0);timeline.repaint();refreshMidi();
+        resetMarkerHistory();
         if(videoPath.isEmpty()) videoStatus.setText("Projet chargé : aucune vidéo associée",juce::dontSendNotification);
         else if(!videoFile.existsAsFile()) videoStatus.setText("Projet chargé, vidéo introuvable : "+videoPath,juce::dontSendNotification);
         else videoStatus.setText("Projet chargé : "+file.getFileName(),juce::dontSendNotification);
     }
     void newProjectAction(){
         {const juce::ScopedLock sl(state->lock);for(auto& m:state->markers)m.clear();state->file={};state->duration=0;state->playhead=0;state->pendingTriggers.clear();}
+        saveMarkers();
         cancelPreload("Nouveau projet. Aucun clip préchargé.");
         if(outputWindow){outputWindow->stopVideo();outputWindow->clearPreparedClips();}
         {const juce::ScopedLock sl(state->lock);state->file={};state->duration=0.0;state->playhead=0.0;}
@@ -2722,6 +2792,16 @@ private:
 
     void saveMarkers(int changedNote = -1)
     {
+        const auto current=snapshotMarkers();
+        if(!markerHistoryInitialized) {
+            markerHistoryCurrent=current;
+            markerHistoryInitialized=true;
+        } else if(current!=markerHistoryCurrent) {
+            markerUndoHistory.push_back(markerHistoryCurrent);
+            while(markerUndoHistory.size()>100) markerUndoHistory.pop_front();
+            markerRedoHistory.clear();
+            markerHistoryCurrent=current;
+        }
         {
             const juce::ScopedLock sl(state->lock);
             for(int i=0;i<MaxNotes;++i)
@@ -2771,7 +2851,7 @@ private:
     juce::Slider reverbAmountSlider,stutterAmountSlider,reverbSizeSlider;
     juce::ComboBox reverbStyleBox,bpmBox,divisionBox;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
-    juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,unloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
+    juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,clearAllMarkersButton,undoMarkersButton,redoMarkersButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,unloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;
 };
 
 class MainWindow final : public juce::DocumentWindow {
