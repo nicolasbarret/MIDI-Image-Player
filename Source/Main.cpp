@@ -476,7 +476,7 @@ public:
             const double baseMinimumGap[10]={1.20,0.90,0.70,0.55,0.42,0.32,0.24,0.17,0.12,0.08};
             const int si=juce::jlimit(0,9,sensitivity-1);
             const double selectedSeconds=juce::jmax(0.01,rangeEnd-rangeStart);
-            const double rangeScale=juce::jlimit(0.20,1.50,std::sqrt(selectedSeconds/30.0));
+            const double rangeScale=juce::jlimit(0.20,1.00,std::sqrt(selectedSeconds/30.0));
             const double minimumGap=juce::jmax(0.025,baseMinimumGap[si]*rangeScale);
             double lastOnset=rangeStart-minimumGap;
             for(size_t i=juce::jmax((size_t)1,firstSample);i+1<envelope.size()&&i<=lastSample;++i){
@@ -485,7 +485,7 @@ public:
                 if(time<analysisStart || time>analysisEnd) continue;
                 bool accept=false;
                 if(detectionMode==1){
-                    float previous=0.0f;size_t lookback=juce::jmin((size_t)4,i);
+                    float previous=0.0f;size_t lookback=juce::jmin((size_t)4,i-firstSample);
                     for(size_t j=1;j<=lookback;++j)previous+=envelope[i-j];
                     if(lookback>0)previous/=(float)lookback;
                     const float riseRatio[10]={7.0f,6.0f,5.2f,4.5f,3.8f,3.2f,2.7f,2.2f,1.8f,1.45f};
