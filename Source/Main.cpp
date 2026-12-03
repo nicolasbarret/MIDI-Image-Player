@@ -103,11 +103,13 @@ struct VideoState {
     std::atomic<int> beatDivision{4};
     int learnAudioEffect = -1;
     std::function<void()> dispatchPlayback;
-    std::array<std::atomic<int>, 192> riffSteps{};
+    std::array<std::atomic<int>, 16 * MaxNotes> riffSteps{};
+    std::array<std::atomic<int>, 16 * MaxNotes> riffLengths{};
     std::atomic<bool> riffPlaying{false};
     std::atomic<int> riffResetCounter{0};
     std::atomic<int> riffBpm{120};
-    VideoState() { for (auto& step : riffSteps) step.store(0); }
+    std::atomic<int> riffNoteLength{4};
+    VideoState() { for (auto& step : riffSteps) step.store(0); for (auto& length : riffLengths) length.store(4); }
 };
 static juce::String markerString(const std::vector<double>& v) {
     juce::StringArray a; for(double x:v) a.add(juce::String(x,6)); return a.joinIntoString(",");
@@ -1348,18 +1350,13 @@ public:
     void prepareToPlay(int, double rate) override
     {
         sampleRate = juce::jmax(8000.0, rate);
-        synth.clearVoices(); synth.clearSounds();
-        for (int i = 0; i < 12; ++i) synth.addVoice(new RiffSynthVoice());
-        synth.addSound(new RiffSynthSound());
-        synth.setCurrentPlaybackSampleRate(sampleRate);
         samplePosition = 0; nextStepSample = 0.0; stepIndex = 0;
-        pendingNoteOffs.clear(); wasPlaying = false;
+        pendingReleases.clear(); wasPlaying = false;
         lastResetCounter = state->riffResetCounter.load();
     }
     void releaseResources() override
     {
-        synth.allNotesOff(1, false);
-        pendingNoteOffs.clear(); wasPlaying = false;
+        pendingReleases.clear(); wasPlaying = false;
     }
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override
     {
@@ -1369,76 +1366,71 @@ public:
         const int resetCounter = state->riffResetCounter.load();
         if (!shouldPlay)
         {
-            if (wasPlaying) synth.allNotesOff(1, false);
             wasPlaying = false; samplePosition = 0; nextStepSample = 0.0;
-            stepIndex = 0; pendingNoteOffs.clear();
+            stepIndex = 0; pendingReleases.clear();
             return;
         }
         if (!wasPlaying || resetCounter != lastResetCounter)
         {
-            synth.allNotesOff(1, false);
             samplePosition = 0; nextStepSample = 0.0; stepIndex = 0;
-            pendingNoteOffs.clear(); lastResetCounter = resetCounter; wasPlaying = true;
+            pendingReleases.clear(); lastResetCounter = resetCounter; wasPlaying = true;
         }
 
-        juce::MidiBuffer midi;
         const juce::int64 blockStart = samplePosition;
         const juce::int64 blockEnd = blockStart + info.numSamples;
-        for (auto it = pendingNoteOffs.begin(); it != pendingNoteOffs.end();)
+        std::function<void()> notify;
         {
-            if (it->first < blockEnd)
+            const juce::ScopedLock sl(state->lock);
+            for (auto it = pendingReleases.begin(); it != pendingReleases.end();)
             {
-                const int offset = (int)juce::jmax<juce::int64>(0, it->first - blockStart);
-                midi.addEvent(juce::MidiMessage::noteOff(1, it->second), offset);
-                it = pendingNoteOffs.erase(it);
+                if (it->first < blockEnd)
+                {
+                    state->pendingNoteOffs.push_back(it->second);
+                    while (state->pendingNoteOffs.size() > 128) state->pendingNoteOffs.pop_front();
+                    it = pendingReleases.erase(it);
+                    notify = state->dispatchPlayback;
+                }
+                else ++it;
             }
-            else ++it;
         }
 
         const int bpm = juce::jlimit(40, 240, state->riffBpm.load());
         const double stepSamples = sampleRate * 60.0 / (double)bpm / 4.0;
-        const juce::int64 gateSamples = juce::jmax<juce::int64>(1, (juce::int64)(stepSamples * 0.78));
-        std::function<void()> notify;
-
+        const int noteCount = juce::jlimit(1, MaxNotes, state->octaveCount * PitchCount);
         while (nextStepSample < (double)blockEnd)
         {
             const juce::int64 eventSample = (juce::int64)std::llround(nextStepSample);
             const int offset = (int)juce::jlimit<juce::int64>(0, info.numSamples - 1, eventSample - blockStart);
-            for (int row = 0; row < 12; ++row)
+            for (int noteIndex = 0; noteIndex < noteCount; ++noteIndex)
             {
-                if (state->riffSteps[(size_t)(stepIndex * 12 + row)].load() == 0) continue;
-                const int note = 48 + row;
-                midi.addEvent(juce::MidiMessage::noteOn(1, note, 0.82f), offset);
-                const juce::int64 offSample = eventSample + gateSamples;
-                if (offSample < blockEnd)
-                    midi.addEvent(juce::MidiMessage::noteOff(1, note), (int)(offSample - blockStart));
-                else pendingNoteOffs.emplace_back(offSample, note);
-
+                const size_t cellIndex = (size_t)(stepIndex * MaxNotes + noteIndex);
+                if (state->riffSteps[cellIndex].load() == 0) continue;
                 {
                     const juce::ScopedLock sl(state->lock);
-                    if (!state->markers[(size_t)row].empty())
+                    if (!state->markers[(size_t)noteIndex].empty())
                     {
-                        state->pendingTriggers.push_back(row);
+                        state->pendingTriggers.push_back(noteIndex);
                         while (state->pendingTriggers.size() > 128) state->pendingTriggers.pop_front();
                         notify = state->dispatchPlayback;
                     }
                 }
+                const int length = juce::jlimit(1, 16, state->riffLengths[cellIndex].load());
+                const juce::int64 offSample = eventSample + (juce::int64)std::llround(stepSamples * length);
+                pendingReleases.emplace_back(offSample, noteIndex);
             }
             stepIndex = (stepIndex + 1) % 16;
             nextStepSample += stepSamples;
         }
         if (notify) notify();
-        synth.renderNextBlock(*info.buffer, midi, info.startSample, info.numSamples);
         samplePosition = blockEnd;
     }
 private:
     std::shared_ptr<VideoState> state;
-    juce::Synthesiser synth;
     double sampleRate = 44100.0, nextStepSample = 0.0;
     juce::int64 samplePosition = 0;
     int stepIndex = 0, lastResetCounter = 0;
     bool wasPlaying = false;
-    std::vector<std::pair<juce::int64, int>> pendingNoteOffs;
+    std::vector<std::pair<juce::int64, int>> pendingReleases;
 };
 
 class AudioEffectsSource final : public juce::AudioSource {
@@ -1781,33 +1773,35 @@ class RiffGridComponent final : public juce::Component
 {
 public:
     explicit RiffGridComponent(std::shared_ptr<VideoState> s) : state(std::move(s))
-    {
-        setMouseCursor(juce::MouseCursor::PointingHandCursor);
-    }
+    { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
     std::function<void()> onChanged;
-
+    int requiredHeight() const { return 16 + juce::jlimit(1, MaxNotes, state->octaveCount * PitchCount) * 22; }
     void paint(juce::Graphics& g) override
     {
         g.fillAll(juce::Colour(0xff080b08));
-        const int labelWidth = 52, top = 8, bottom = 8;
+        const int labelWidth = 66, top = 8, bottom = 8;
+        const int noteCount = juce::jlimit(1, MaxNotes, state->octaveCount * PitchCount);
         const float cellW = (float)(getWidth() - labelWidth - 8) / 16.0f;
-        const float cellH = (float)(getHeight() - top - bottom) / 12.0f;
-        static const char* names[] = {"Si","La#","La","Sol#","Sol","Fa#","Fa","Mi","Ré#","Ré","Do#","Do"};
-        for (int row = 0; row < 12; ++row)
+        const float cellH = 22.0f;
+        for (int row = 0; row < noteCount; ++row)
         {
-            const int noteRow = 11 - row;
+            const int noteIndex = noteCount - 1 - row;
             const float y = (float)top + row * cellH;
             g.setColour(juce::Colour(0xffd9e3d8));
-            g.setFont(13.0f);
-            g.drawText(names[row], 4, (int)y, labelWidth - 8, (int)cellH, juce::Justification::centredRight);
+            g.setFont(12.0f);
+            g.drawText(noteLabel(noteIndex), 3, (int)y, labelWidth - 8, (int)cellH, juce::Justification::centredRight);
             for (int step = 0; step < 16; ++step)
             {
+                const size_t cellIndex = (size_t)(step * MaxNotes + noteIndex);
+                const bool active = state->riffSteps[cellIndex].load() != 0;
+                const int length = juce::jlimit(1, 16, state->riffLengths[cellIndex].load());
                 const float x = labelWidth + step * cellW;
-                const bool active = state->riffSteps[(size_t)(step * 12 + noteRow)].load() != 0;
                 const bool beat = (step % 4) == 0;
                 g.setColour(active ? juce::Colour(0xff39ff14) :
                             (beat ? juce::Colour(0xff263326) : juce::Colour(0xff171d17)));
-                juce::Rectangle<float> cell(x + 1.0f, y + 1.0f, cellW - 2.0f, cellH - 2.0f);
+                juce::Rectangle<float> cell(x + 1.0f, y + 1.0f,
+                    active ? juce::jmax(cellW - 2.0f, cellW * length - 2.0f) : cellW - 2.0f,
+                    cellH - 2.0f);
                 g.fillRoundedRectangle(cell, 3.0f);
                 g.setColour(juce::Colour(0xff344034));
                 g.drawRoundedRectangle(cell, 3.0f, 1.0f);
@@ -1820,19 +1814,19 @@ public:
             g.drawVerticalLine((int)x, (float)top, (float)(getHeight() - bottom));
         }
     }
-
     void mouseDown(const juce::MouseEvent& e) override
     {
-        const int labelWidth = 52, top = 8, bottom = 8;
-        if (e.x < labelWidth || e.x >= getWidth() || e.y < top || e.y >= getHeight() - bottom)
-            return;
+        const int labelWidth = 66, top = 8;
+        const int noteCount = juce::jlimit(1, MaxNotes, state->octaveCount * PitchCount);
+        if (e.x < labelWidth || e.x >= getWidth() || e.y < top || e.y >= getHeight() - 8) return;
         const float cellW = (float)(getWidth() - labelWidth - 8) / 16.0f;
-        const float cellH = (float)(getHeight() - top - bottom) / 12.0f;
         const int step = juce::jlimit(0, 15, (int)((e.x - labelWidth) / cellW));
-        const int row = juce::jlimit(0, 11, (int)((e.y - top) / cellH));
-        const int noteRow = 11 - row;
-        auto& cell = state->riffSteps[(size_t)(step * 12 + noteRow)];
-        cell.store(cell.load() == 0 ? 1 : 0);
+        const int row = juce::jmax(0, (int)((e.y - top) / 22.0f));
+        const int noteIndex = noteCount - 1 - juce::jlimit(0, noteCount - 1, row);
+        const size_t cellIndex = (size_t)(step * MaxNotes + noteIndex);
+        const bool enable = state->riffSteps[cellIndex].load() == 0;
+        state->riffSteps[cellIndex].store(enable ? 1 : 0);
+        if (enable) state->riffLengths[cellIndex].store(state->riffNoteLength.load());
         repaint();
         if (onChanged) onChanged();
     }
@@ -1846,66 +1840,80 @@ public:
     RiffSequencerPanel(std::shared_ptr<VideoState> s, std::function<void()> changed)
         : state(std::move(s)), grid(state), onChanged(std::move(changed))
     {
-        addAndMakeVisible(grid);
-        addAndMakeVisible(playButton);
-        addAndMakeVisible(stopButton);
-        addAndMakeVisible(clearButton);
-        addAndMakeVisible(bpmSlider);
-        addAndMakeVisible(bpmLabel);
+        addAndMakeVisible(gridViewport);
+        gridViewport.setViewedComponent(&grid, false);
+        gridViewport.setScrollBarsShown(true, false);
+        addAndMakeVisible(playButton); addAndMakeVisible(stopButton);
+        addAndMakeVisible(clearButton); addAndMakeVisible(bpmSlider);
+        addAndMakeVisible(bpmLabel); addAndMakeVisible(octaveBox);
+        addAndMakeVisible(lengthBox);
         grid.onChanged = [this] { if (onChanged) onChanged(); };
-
         playButton.setButtonText("Lire");
         stopButton.setButtonText("Arrêter");
         clearButton.setButtonText("Effacer le motif");
-        playButton.onClick = [this]
-        {
-            state->riffResetCounter.fetch_add(1);
-            state->riffPlaying.store(true);
-        };
+        playButton.onClick = [this] { state->riffResetCounter.fetch_add(1); state->riffPlaying.store(true); };
         stopButton.onClick = [this] { state->riffPlaying.store(false); };
-        bpmSlider.setRange(60.0, 200.0, 1.0);
+        bpmSlider.setRange(40.0, 240.0, 1.0);
         bpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
         bpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 24);
         bpmSlider.setValue(state->riffBpm.load(), juce::dontSendNotification);
-        bpmSlider.onValueChange = [this]
+        bpmSlider.onValueChange = [this] { state->riffBpm.store(juce::roundToInt(bpmSlider.getValue())); if (onChanged) onChanged(); };
+        bpmLabel.setText("Tempo", juce::dontSendNotification);
+        octaveBox.addItemList({"1 octave","2 octaves","3 octaves","4 octaves","5 octaves","6 octaves","7 octaves","8 octaves","9 octaves","10 octaves","11 octaves"}, 1);
+        octaveBox.setSelectedId(state->octaveCount, juce::dontSendNotification);
+        octaveBox.onChange = [this]
         {
-            state->riffBpm.store(juce::roundToInt(bpmSlider.getValue()));
-            if (onChanged) onChanged();
-        };
-        bpmLabel.setText("Tempo du riff", juce::dontSendNotification);
-        clearButton.onClick = [this]
-        {
-            for (auto& cell : state->riffSteps) cell.store(0);
+            state->octaveCount = juce::jlimit(1, MaxOctaves, octaveBox.getSelectedId());
+            grid.setSize(grid.getWidth(), grid.requiredHeight());
             grid.repaint();
             if (onChanged) onChanged();
         };
+        lengthBox.addItem("1/16", 1); lengthBox.addItem("1/8", 2);
+        lengthBox.addItem("1/4 (noire)", 4); lengthBox.addItem("1/2 (blanche)", 8);
+        lengthBox.addItem("1/1 (ronde)", 16);
+        lengthBox.setSelectedId(state->riffNoteLength.load(), juce::dontSendNotification);
+        lengthBox.onChange = [this]
+        {
+            state->riffNoteLength.store(juce::jlimit(1, 16, lengthBox.getSelectedId()));
+        };
+        clearButton.onClick = [this]
+        {
+            for (auto& cell : state->riffSteps) cell.store(0);
+            grid.repaint(); if (onChanged) onChanged();
+        };
+        grid.setSize(1000, grid.requiredHeight());
     }
-
     void syncFromState()
     {
         bpmSlider.setValue(state->riffBpm.load(), juce::dontSendNotification);
+        octaveBox.setSelectedId(state->octaveCount, juce::dontSendNotification);
+        lengthBox.setSelectedId(state->riffNoteLength.load(), juce::dontSendNotification);
+        grid.setSize(grid.getWidth(), grid.requiredHeight());
         grid.repaint();
     }
     void resized() override
     {
         auto area = getLocalBounds().reduced(14);
         auto controls = area.removeFromTop(42);
-        playButton.setBounds(controls.removeFromLeft(90));
-        controls.removeFromLeft(8);
-        stopButton.setBounds(controls.removeFromLeft(90));
-        controls.removeFromLeft(12);
-        bpmLabel.setBounds(controls.removeFromLeft(105));
-        bpmSlider.setBounds(controls.removeFromLeft(250).reduced(0, 5));
-        clearButton.setBounds(controls.removeFromRight(145));
+        playButton.setBounds(controls.removeFromLeft(72)); controls.removeFromLeft(6);
+        stopButton.setBounds(controls.removeFromLeft(78)); controls.removeFromLeft(10);
+        bpmLabel.setBounds(controls.removeFromLeft(48));
+        bpmSlider.setBounds(controls.removeFromLeft(190).reduced(0, 5));
+        octaveBox.setBounds(controls.removeFromLeft(112).reduced(2, 5));
+        lengthBox.setBounds(controls.removeFromLeft(126).reduced(2, 5));
+        clearButton.setBounds(controls.removeFromRight(130));
         area.removeFromTop(8);
-        grid.setBounds(area);
+        gridViewport.setBounds(area);
+        grid.setSize(juce::jmax(1000, area.getWidth()), grid.requiredHeight());
     }
 private:
     std::shared_ptr<VideoState> state;
+    juce::Viewport gridViewport;
     RiffGridComponent grid;
     juce::TextButton playButton, stopButton, clearButton;
     juce::Slider bpmSlider;
     juce::Label bpmLabel;
+    juce::ComboBox octaveBox, lengthBox;
     std::function<void()> onChanged;
 };
 
@@ -2559,6 +2567,10 @@ private:
         juce::String riffPattern;
         for (const auto& cell : state->riffSteps) riffPattern += cell.load() != 0 ? "1" : "0";
         obj->setProperty("riffPattern",riffPattern);
+        juce::String riffLengths;
+        for (const auto& length : state->riffLengths) riffLengths += juce::String(length.load()) + ",";
+        obj->setProperty("riffLengths",riffLengths);
+        obj->setProperty("riffNoteLength",state->riffNoteLength.load());
         obj->setProperty("riffBpm",state->riffBpm.load());
         return root;
     }
@@ -2609,8 +2621,12 @@ private:
             videoPath=obj->getProperty("video").toString();
             state->playhead=0.0;
             const auto riffPattern=obj->getProperty("riffPattern").toString();
-            for (int i=0;i<192;++i)
-                state->riffSteps[(size_t)i].store(i<riffPattern.length() && riffPattern[i]=='1' ? 1 : 0);
+            for (size_t i=0;i<state->riffSteps.size();++i)
+                state->riffSteps[i].store(i<(size_t)riffPattern.length() && riffPattern[(int)i]=='1' ? 1 : 0);
+            juce::StringArray lengthTokens; lengthTokens.addTokens(obj->getProperty("riffLengths").toString(), ",", "");
+            for (size_t i=0;i<state->riffLengths.size();++i)
+                state->riffLengths[i].store(i<(size_t)lengthTokens.size() ? juce::jlimit(1,16,lengthTokens[(int)i].getIntValue()) : 4);
+            state->riffNoteLength.store(juce::jlimit(1,16,obj->hasProperty("riffNoteLength")?(int)obj->getProperty("riffNoteLength"):4));
             state->riffBpm.store(juce::jlimit(60,200,obj->hasProperty("riffBpm")?(int)obj->getProperty("riffBpm"):120));
             state->riffPlaying.store(false);
             state->riffResetCounter.fetch_add(1);
