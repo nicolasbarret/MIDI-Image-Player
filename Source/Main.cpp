@@ -473,19 +473,18 @@ public:
             float maximum=0.0f;
             for(size_t i=firstSample;i<=lastSample;++i)maximum=juce::jmax(maximum,envelope[i]);
             const float relativeFloor[10]={0.62f,0.52f,0.42f,0.34f,0.27f,0.21f,0.16f,0.12f,0.085f,0.055f};
-            const double baseMinimumGap[10]={1.20,0.90,0.70,0.55,0.42,0.32,0.24,0.17,0.12,0.08};
+            const double minimumGap[10]={1.20,0.90,0.70,0.55,0.42,0.32,0.24,0.17,0.12,0.08};
             const int si=juce::jlimit(0,9,sensitivity-1);
-            const double selectedSeconds=juce::jmax(0.01,rangeEnd-rangeStart);
-            const double rangeScale=juce::jlimit(0.20,1.00,std::sqrt(selectedSeconds/30.0));
-            const double minimumGap=juce::jmax(0.025,baseMinimumGap[si]*rangeScale);
-            double lastOnset=rangeStart-minimumGap;
+            // Keep the original detector timing and sensitivity. The selected range
+            // limits where events are collected, not how the detector behaves.
+            double lastOnset=rangeStart-minimumGap[si];
             for(size_t i=juce::jmax((size_t)1,firstSample);i+1<envelope.size()&&i<=lastSample;++i){
                 const float level=envelope[i];
                 const double time=(double)i*0.01;
-                if(time<analysisStart || time>analysisEnd) continue;
+                if(time<rangeStart || time>rangeEnd) continue;
                 bool accept=false;
                 if(detectionMode==1){
-                    float previous=0.0f;size_t lookback=juce::jmin((size_t)4,i-firstSample);
+                    float previous=0.0f;size_t lookback=juce::jmin((size_t)4,i);
                     for(size_t j=1;j<=lookback;++j)previous+=envelope[i-j];
                     if(lookback>0)previous/=(float)lookback;
                     const float riseRatio[10]={7.0f,6.0f,5.2f,4.5f,3.8f,3.2f,2.7f,2.2f,1.8f,1.45f};
@@ -499,7 +498,7 @@ public:
                     const float prominence=level-juce::jmin(envelope[i-1],envelope[i+1]);
                     accept=peak&&level>=threshold&&prominence>=maximum*(detectionMode==2?0.025f:0.012f);
                 }
-                if(accept&&time-lastOnset>=minimumGap){
+                if(accept&&time-lastOnset>=minimumGap[si]){
                     onsets.push_back(time);lastOnset=time;
                 }
             }
