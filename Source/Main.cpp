@@ -1416,6 +1416,8 @@ public:
                 }
                 const int length = juce::jlimit(1, 16, state->riffLengths[cellIndex].load());
                 const juce::int64 offSample = eventSample + (juce::int64)std::llround(stepSamples * length);
+                pendingReleases.erase(std::remove_if(pendingReleases.begin(), pendingReleases.end(),
+                    [noteIndex](const auto& pending) { return pending.second == noteIndex; }), pendingReleases.end());
                 pendingReleases.emplace_back(offSample, noteIndex);
             }
             stepIndex = (stepIndex + 1) % 16;
@@ -2621,11 +2623,27 @@ private:
             videoPath=obj->getProperty("video").toString();
             state->playhead=0.0;
             const auto riffPattern=obj->getProperty("riffPattern").toString();
-            for (size_t i=0;i<state->riffSteps.size();++i)
-                state->riffSteps[i].store(i<(size_t)riffPattern.length() && riffPattern[(int)i]=='1' ? 1 : 0);
+            for (auto& cell : state->riffSteps) cell.store(0);
+            // Migrate the first 16x12 pattern format used by the initial sequencer.
+            if (riffPattern.length() <= 192 && !obj->hasProperty("riffLengths"))
+            {
+                for (int step=0; step<16; ++step)
+                    for (int note=0; note<12; ++note)
+                    {
+                        const int oldIndex=step*12+note;
+                        state->riffSteps[(size_t)(step*MaxNotes+note)].store(
+                            oldIndex<riffPattern.length() && riffPattern[oldIndex]=='1' ? 1 : 0);
+                    }
+            }
+            else
+            {
+                for (size_t i=0;i<state->riffSteps.size();++i)
+                    state->riffSteps[i].store(i<(size_t)riffPattern.length() && riffPattern[(int)i]=='1' ? 1 : 0);
+            }
             juce::StringArray lengthTokens; lengthTokens.addTokens(obj->getProperty("riffLengths").toString(), ",", "");
-            for (size_t i=0;i<state->riffLengths.size();++i)
-                state->riffLengths[i].store(i<(size_t)lengthTokens.size() ? juce::jlimit(1,16,lengthTokens[(int)i].getIntValue()) : 4);
+            for (auto& length : state->riffLengths) length.store(4);
+            for (size_t i=0;i<state->riffLengths.size() && i<(size_t)lengthTokens.size();++i)
+                state->riffLengths[i].store(juce::jlimit(1,16,lengthTokens[(int)i].getIntValue()));
             state->riffNoteLength.store(juce::jlimit(1,16,obj->hasProperty("riffNoteLength")?(int)obj->getProperty("riffNoteLength"):4));
             state->riffBpm.store(juce::jlimit(60,200,obj->hasProperty("riffBpm")?(int)obj->getProperty("riffBpm"):120));
             state->riffPlaying.store(false);
