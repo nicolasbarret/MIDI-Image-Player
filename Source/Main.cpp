@@ -2390,7 +2390,7 @@ private:
         const auto range=timeline.getAnalysisRange();
         videoStatus.setText("Portion analysée : "+juce::String(range.first,2)+" à "+juce::String(range.second,2)+" s. "
             +juce::String(assigned)+" notes ajoutées de "+noteLabel(firstAssigned)+" à "+noteLabel(lastAssigned)
-            +(detectedOnsets.size()>(size_t)assigned?" ("+juce::String((int)detectedOnsets.size()-(size_t)assigned)+" attaques non attribuées, faute de notes libres).":"."),
+            +(detectedOnsets.size()>(size_t)assigned?" ("+juce::String((int)detectedOnsets.size()-assigned)+" attaques non attribuées, faute de notes libres).":"."),
             juce::dontSendNotification);
         setPreloadMessage("Détection ajoutée sans effacer les portions précédentes. Précharge les notes nécessaires.");
     }
