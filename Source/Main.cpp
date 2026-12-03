@@ -1776,6 +1776,158 @@ private:
     juce::AudioSourcePlayer audioSourcePlayer;
 };
 
+
+class RiffGridComponent final : public juce::Component
+{
+public:
+    explicit RiffGridComponent(std::shared_ptr<VideoState> s) : state(std::move(s))
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+    std::function<void()> onChanged;
+
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(juce::Colour(0xff080b08));
+        const int labelWidth = 52, top = 8, bottom = 8;
+        const float cellW = (float)(getWidth() - labelWidth - 8) / 16.0f;
+        const float cellH = (float)(getHeight() - top - bottom) / 12.0f;
+        static const char* names[] = {"Si","La#","La","Sol#","Sol","Fa#","Fa","Mi","Ré#","Ré","Do#","Do"};
+        for (int row = 0; row < 12; ++row)
+        {
+            const int noteRow = 11 - row;
+            const float y = (float)top + row * cellH;
+            g.setColour(juce::Colour(0xffd9e3d8));
+            g.setFont(13.0f);
+            g.drawText(names[row], 4, (int)y, labelWidth - 8, (int)cellH, juce::Justification::centredRight);
+            for (int step = 0; step < 16; ++step)
+            {
+                const float x = labelWidth + step * cellW;
+                const bool active = state->riffSteps[(size_t)(step * 12 + noteRow)].load() != 0;
+                const bool beat = (step % 4) == 0;
+                g.setColour(active ? juce::Colour(0xff39ff14) :
+                            (beat ? juce::Colour(0xff263326) : juce::Colour(0xff171d17)));
+                juce::Rectangle<float> cell(x + 1.0f, y + 1.0f, cellW - 2.0f, cellH - 2.0f);
+                g.fillRoundedRectangle(cell, 3.0f);
+                g.setColour(juce::Colour(0xff344034));
+                g.drawRoundedRectangle(cell, 3.0f, 1.0f);
+            }
+        }
+        g.setColour(juce::Colour(0xff39ff14).withAlpha(0.65f));
+        for (int bar = 0; bar <= 4; ++bar)
+        {
+            const float x = labelWidth + bar * 4.0f * cellW;
+            g.drawVerticalLine((int)x, (float)top, (float)(getHeight() - bottom));
+        }
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        const int labelWidth = 52, top = 8, bottom = 8;
+        if (e.x < labelWidth || e.x >= getWidth() || e.y < top || e.y >= getHeight() - bottom)
+            return;
+        const float cellW = (float)(getWidth() - labelWidth - 8) / 16.0f;
+        const float cellH = (float)(getHeight() - top - bottom) / 12.0f;
+        const int step = juce::jlimit(0, 15, (int)((e.x - labelWidth) / cellW));
+        const int row = juce::jlimit(0, 11, (int)((e.y - top) / cellH));
+        const int noteRow = 11 - row;
+        auto& cell = state->riffSteps[(size_t)(step * 12 + noteRow)];
+        cell.store(cell.load() == 0 ? 1 : 0);
+        repaint();
+        if (onChanged) onChanged();
+    }
+private:
+    std::shared_ptr<VideoState> state;
+};
+
+class RiffSequencerPanel final : public juce::Component
+{
+public:
+    RiffSequencerPanel(std::shared_ptr<VideoState> s, std::function<void()> changed)
+        : state(std::move(s)), grid(state), onChanged(std::move(changed))
+    {
+        addAndMakeVisible(grid);
+        addAndMakeVisible(playButton);
+        addAndMakeVisible(stopButton);
+        addAndMakeVisible(clearButton);
+        addAndMakeVisible(bpmSlider);
+        addAndMakeVisible(bpmLabel);
+        grid.onChanged = [this] { if (onChanged) onChanged(); };
+
+        playButton.setButtonText("Lire");
+        stopButton.setButtonText("Arrêter");
+        clearButton.setButtonText("Effacer le motif");
+        playButton.onClick = [this]
+        {
+            state->riffResetCounter.fetch_add(1);
+            state->riffPlaying.store(true);
+        };
+        stopButton.onClick = [this] { state->riffPlaying.store(false); };
+        bpmSlider.setRange(60.0, 200.0, 1.0);
+        bpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+        bpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 24);
+        bpmSlider.setValue(state->riffBpm.load(), juce::dontSendNotification);
+        bpmSlider.onValueChange = [this]
+        {
+            state->riffBpm.store(juce::roundToInt(bpmSlider.getValue()));
+            if (onChanged) onChanged();
+        };
+        bpmLabel.setText("Tempo du riff", juce::dontSendNotification);
+        clearButton.onClick = [this]
+        {
+            for (auto& cell : state->riffSteps) cell.store(0);
+            grid.repaint();
+            if (onChanged) onChanged();
+        };
+    }
+
+    void syncFromState()
+    {
+        bpmSlider.setValue(state->riffBpm.load(), juce::dontSendNotification);
+        grid.repaint();
+    }
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced(14);
+        auto controls = area.removeFromTop(42);
+        playButton.setBounds(controls.removeFromLeft(90));
+        controls.removeFromLeft(8);
+        stopButton.setBounds(controls.removeFromLeft(90));
+        controls.removeFromLeft(12);
+        bpmLabel.setBounds(controls.removeFromLeft(105));
+        bpmSlider.setBounds(controls.removeFromLeft(250).reduced(0, 5));
+        clearButton.setBounds(controls.removeFromRight(145));
+        area.removeFromTop(8);
+        grid.setBounds(area);
+    }
+private:
+    std::shared_ptr<VideoState> state;
+    RiffGridComponent grid;
+    juce::TextButton playButton, stopButton, clearButton;
+    juce::Slider bpmSlider;
+    juce::Label bpmLabel;
+    std::function<void()> onChanged;
+};
+
+class RiffSequencerWindow final : public juce::DocumentWindow
+{
+public:
+    RiffSequencerWindow(std::shared_ptr<VideoState> state, std::function<void()> changed)
+        : juce::DocumentWindow("MIDI Player | Séquenceur de riffs", juce::Colour(0xff050705), allButtons)
+    {
+        setUsingNativeTitleBar(true);
+        setResizable(true, true);
+        setContentOwned(new RiffSequencerPanel(std::move(state), std::move(changed)), true);
+        centreWithSize(1040, 460);
+    }
+    void closeButtonPressed() override { setVisible(false); }
+    void syncControls()
+    {
+        if (auto* panel = dynamic_cast<RiffSequencerPanel*>(getContentComponent()))
+            panel->syncFromState();
+    }
+};
+
 class OutputWindow final : public juce::DocumentWindow {
 public:
     explicit OutputWindow(std::shared_ptr<VideoState> s):DocumentWindow("MIDI Player 4.0 | Sortie OBS",juce::Colours::black,allButtons){
