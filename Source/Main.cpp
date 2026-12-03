@@ -1281,6 +1281,166 @@ private:
 
 
 
+
+class RiffSynthSound final : public juce::SynthesiserSound
+{
+public:
+    bool appliesToNote(int) override { return true; }
+    bool appliesToChannel(int) override { return true; }
+};
+
+class RiffSynthVoice final : public juce::SynthesiserVoice
+{
+public:
+    bool canPlaySound(juce::SynthesiserSound* sound) override
+    {
+        return dynamic_cast<RiffSynthSound*>(sound) != nullptr;
+    }
+    void setCurrentPlaybackSampleRate(double rate) override
+    {
+        juce::SynthesiserVoice::setCurrentPlaybackSampleRate(rate);
+        sampleRate = juce::jmax(1.0, rate);
+        adsr.setSampleRate(sampleRate);
+    }
+    void startNote(int midiNote, float velocity, juce::SynthesiserSound*, int) override
+    {
+        const double frequency = juce::MidiMessage::getMidiNoteInHertz(midiNote);
+        phase = 0.0;
+        phaseIncrement = juce::MathConstants<double>::twoPi * frequency / sampleRate;
+        level = velocity * 0.22f;
+        juce::ADSR::Parameters p;
+        p.attack = 0.008f; p.decay = 0.08f; p.sustain = 0.72f; p.release = 0.10f;
+        adsr.setParameters(p);
+        adsr.noteOn();
+    }
+    void stopNote(float, bool allowTailOff) override
+    {
+        if (allowTailOff) adsr.noteOff();
+        else { adsr.reset(); clearCurrentNote(); }
+    }
+    void pitchWheelMoved(int) override {}
+    void controllerMoved(int, int) override {}
+    void renderNextBlock(juce::AudioBuffer<float>& output, int start, int count) override
+    {
+        if (!isVoiceActive()) return;
+        for (int i = 0; i < count; ++i)
+        {
+            const float envelope = adsr.getNextSample();
+            const float sample = (float)std::sin(phase) * level * envelope;
+            phase += phaseIncrement;
+            if (phase >= juce::MathConstants<double>::twoPi)
+                phase -= juce::MathConstants<double>::twoPi;
+            for (int channel = 0; channel < output.getNumChannels(); ++channel)
+                output.addSample(channel, start + i, sample * (channel == 0 ? 0.92f : 0.82f));
+            if (!adsr.isActive()) { clearCurrentNote(); break; }
+        }
+    }
+private:
+    juce::ADSR adsr;
+    double sampleRate = 44100.0, phase = 0.0, phaseIncrement = 0.0;
+    float level = 0.0f;
+};
+
+class RiffSequencerAudioSource final : public juce::AudioSource
+{
+public:
+    explicit RiffSequencerAudioSource(std::shared_ptr<VideoState> s) : state(std::move(s)) {}
+    void prepareToPlay(int, double rate) override
+    {
+        sampleRate = juce::jmax(8000.0, rate);
+        synth.clearVoices(); synth.clearSounds();
+        for (int i = 0; i < 12; ++i) synth.addVoice(new RiffSynthVoice());
+        synth.addSound(new RiffSynthSound());
+        synth.setCurrentPlaybackSampleRate(sampleRate);
+        samplePosition = 0; nextStepSample = 0.0; stepIndex = 0;
+        pendingNoteOffs.clear(); wasPlaying = false;
+        lastResetCounter = state->riffResetCounter.load();
+    }
+    void releaseResources() override
+    {
+        synth.allNotesOff(1, false);
+        pendingNoteOffs.clear(); wasPlaying = false;
+    }
+    void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override
+    {
+        if (info.buffer == nullptr || info.numSamples <= 0) return;
+        info.clearActiveBufferRegion();
+        const bool shouldPlay = state->riffPlaying.load();
+        const int resetCounter = state->riffResetCounter.load();
+        if (!shouldPlay)
+        {
+            if (wasPlaying) synth.allNotesOff(1, false);
+            wasPlaying = false; samplePosition = 0; nextStepSample = 0.0;
+            stepIndex = 0; pendingNoteOffs.clear();
+            return;
+        }
+        if (!wasPlaying || resetCounter != lastResetCounter)
+        {
+            synth.allNotesOff(1, false);
+            samplePosition = 0; nextStepSample = 0.0; stepIndex = 0;
+            pendingNoteOffs.clear(); lastResetCounter = resetCounter; wasPlaying = true;
+        }
+
+        juce::MidiBuffer midi;
+        const juce::int64 blockStart = samplePosition;
+        const juce::int64 blockEnd = blockStart + info.numSamples;
+        for (auto it = pendingNoteOffs.begin(); it != pendingNoteOffs.end();)
+        {
+            if (it->first < blockEnd)
+            {
+                const int offset = (int)juce::jmax<juce::int64>(0, it->first - blockStart);
+                midi.addEvent(juce::MidiMessage::noteOff(1, it->second), offset);
+                it = pendingNoteOffs.erase(it);
+            }
+            else ++it;
+        }
+
+        const int bpm = juce::jlimit(40, 240, state->riffBpm.load());
+        const double stepSamples = sampleRate * 60.0 / (double)bpm / 4.0;
+        const juce::int64 gateSamples = juce::jmax<juce::int64>(1, (juce::int64)(stepSamples * 0.78));
+        std::function<void()> notify;
+
+        while (nextStepSample < (double)blockEnd)
+        {
+            const juce::int64 eventSample = (juce::int64)std::llround(nextStepSample);
+            const int offset = (int)juce::jlimit<juce::int64>(0, info.numSamples - 1, eventSample - blockStart);
+            for (int row = 0; row < 12; ++row)
+            {
+                if (state->riffSteps[(size_t)(stepIndex * 12 + row)].load() == 0) continue;
+                const int note = 48 + row;
+                midi.addEvent(juce::MidiMessage::noteOn(1, note, 0.82f), offset);
+                const juce::int64 offSample = eventSample + gateSamples;
+                if (offSample < blockEnd)
+                    midi.addEvent(juce::MidiMessage::noteOff(1, note), (int)(offSample - blockStart));
+                else pendingNoteOffs.emplace_back(offSample, note);
+
+                {
+                    const juce::ScopedLock sl(state->lock);
+                    if (!state->markers[(size_t)row].empty())
+                    {
+                        state->pendingTriggers.push_back(row);
+                        while (state->pendingTriggers.size() > 128) state->pendingTriggers.pop_front();
+                        notify = state->dispatchPlayback;
+                    }
+                }
+            }
+            stepIndex = (stepIndex + 1) % 16;
+            nextStepSample += stepSamples;
+        }
+        if (notify) notify();
+        synth.renderNextBlock(*info.buffer, midi, info.startSample, info.numSamples);
+        samplePosition = blockEnd;
+    }
+private:
+    std::shared_ptr<VideoState> state;
+    juce::Synthesiser synth;
+    double sampleRate = 44100.0, nextStepSample = 0.0;
+    juce::int64 samplePosition = 0;
+    int stepIndex = 0, lastResetCounter = 0;
+    bool wasPlaying = false;
+    std::vector<std::pair<juce::int64, int>> pendingNoteOffs;
+};
+
 class AudioEffectsSource final : public juce::AudioSource {
 public:
  explicit AudioEffectsSource(std::shared_ptr<VideoState> s):state(std::move(s)){}
