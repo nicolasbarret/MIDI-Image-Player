@@ -2,7 +2,7 @@ name: Build MIDI Player 3.5 for Windows
 # Build and package MIDI Player 3.5 after source updates
 on:
   push:
-    branches: [video-midi-player, video-effects-v3]
+    branches: [video-midi-player, video-effects-v3, riff-sequencer]
   workflow_dispatch:
 jobs:
   build:
