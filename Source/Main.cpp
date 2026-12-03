@@ -103,6 +103,11 @@ struct VideoState {
     std::atomic<int> beatDivision{4};
     int learnAudioEffect = -1;
     std::function<void()> dispatchPlayback;
+    std::array<std::atomic<int>, 192> riffSteps{};
+    std::atomic<bool> riffPlaying{false};
+    std::atomic<int> riffResetCounter{0};
+    std::atomic<int> riffBpm{120};
+    VideoState() { for (auto& step : riffSteps) step.store(0); }
 };
 static juce::String markerString(const std::vector<double>& v) {
     juce::StringArray a; for(double x:v) a.add(juce::String(x,6)); return a.joinIntoString(",");
