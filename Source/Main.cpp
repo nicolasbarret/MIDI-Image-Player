@@ -1970,12 +1970,19 @@ public:
         state->octaveCount=juce::jlimit(1,MaxOctaves,settings->getIntValue("octaveCount",1));
         timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
-        addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);
+        addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);
         addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
         saveProject.setButtonText("Enregistrer");saveProject.onClick=[this]{saveProjectAction();};
         saveAsProject.setButtonText("Enregistrer sous");saveAsProject.onClick=[this]{chooseProjectToSave();};
+        riffButton.setButtonText("Séquenceur de riffs");
+        riffButton.onClick=[this]{
+            if(!riffWindow) riffWindow=std::make_unique<RiffSequencerWindow>(state,[this]{markProjectDirty();});
+            riffWindow->syncControls();
+            riffWindow->setVisible(true);
+            riffWindow->toFront(true);
+        };
         for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&openVideo,&play,&pause,&stop,&panicButton,&addMarker,&eraseMarker,&autoMarkerButton,&refresh,&outputButton,&audioOutputButton,&preloadClipButton,&preloadAllButton}) {
             b->setColour(juce::TextButton::buttonColourId,juce::Colour(0xff101610));
             b->setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff39ff14).withAlpha(0.22f));
@@ -2157,7 +2164,7 @@ public:
         }
         startTimerHz(10);
     }
-    ~MainView() override {cancelPreload("Fermeture du logiciel.");outputWindow.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
+    ~MainView() override {cancelPreload("Fermeture du logiciel.");riffWindow.reset();outputWindow.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
     void paint(juce::Graphics& g) override {
         g.fillAll(juce::Colour(0xff050705));
         g.setColour(juce::Colour(0xff39ff14));
@@ -2205,7 +2212,8 @@ public:
         newProject.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(7);
         openProject.setBounds(projectBar.removeFromLeft(130));projectBar.removeFromLeft(7);
         saveProject.setBounds(projectBar.removeFromLeft(115));projectBar.removeFromLeft(7);
-        saveAsProject.setBounds(projectBar.removeFromLeft(145));
+        saveAsProject.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(8);
+        riffButton.setBounds(projectBar.removeFromLeft(180));
         a.removeFromTop(8);
         auto top=a.removeFromTop(260);
         auto fxArea=top.removeFromRight(760).reduced(8);
@@ -2548,6 +2556,10 @@ private:
         for(int i=0;i<MaxNotes;++i) all.add(markerString(state->markers[(size_t)i]));
         obj->setProperty("markers",all);
         obj->setProperty("octaveCount",state->octaveCount);
+        juce::String riffPattern;
+        for (const auto& cell : state->riffSteps) riffPattern += cell.load() != 0 ? "1" : "0";
+        obj->setProperty("riffPattern",riffPattern);
+        obj->setProperty("riffBpm",state->riffBpm.load());
         return root;
     }
     bool writeProjectFile(const juce::File& file){
@@ -2596,7 +2608,14 @@ private:
             for(int i=0;i<MaxNotes;++i) state->markers[(size_t)i]=(markers.isArray()&&i<markers.size())?parseMarkers(markers[i].toString()):std::vector<double>{};
             videoPath=obj->getProperty("video").toString();
             state->playhead=0.0;
+            const auto riffPattern=obj->getProperty("riffPattern").toString();
+            for (int i=0;i<192;++i)
+                state->riffSteps[(size_t)i].store(i<riffPattern.length() && riffPattern[i]=='1' ? 1 : 0);
+            state->riffBpm.store(juce::jlimit(60,200,obj->hasProperty("riffBpm")?(int)obj->getProperty("riffBpm"):120));
+            state->riffPlaying.store(false);
+            state->riffResetCounter.fetch_add(1);
         }
+        if(riffWindow) riffWindow->syncControls();
         rebuildNoteChoice();
         settings->setValue("input",obj->getProperty("midiInput").toString());settings->setValue("output",obj->getProperty("midiOutput").toString());
         settings->saveIfNeeded();currentProject=(file==recoveryProjectFile()?juce::File{}:file);projectDirty=false;
@@ -2680,7 +2699,8 @@ private:
     bool batchPreloadActive = false;
     juce::String lastPreloadMessage;
     ReadableLookAndFeel readableLookAndFeel;
-    juce::TextButton newProject,openProject,saveProject,saveAsProject;
+    juce::TextButton newProject,openProject,saveProject,saveAsProject,riffButton;
+    std::unique_ptr<RiffSequencerWindow> riffWindow;
     std::array<juce::Label,EffectCount> effectNameLabels;
     std::array<MidiLearnButton,EffectCount> effectLearnButtons;
     juce::Label reverbName,stutterName;
