@@ -170,7 +170,7 @@ private:
             {
                 if (safe != nullptr)
                 {
-                    safe->status.setText("Connecté | Flux " + juce::String((int) streamRate)
+                    safe->status.setText("Connect\u00e9 | Flux " + juce::String((int) streamRate)
                                          + " Hz | Choisis VB-CABLE Input ci-dessous.",
                                          juce::dontSendNotification);
                     safe->matchSampleRate(streamRate);
@@ -226,8 +226,8 @@ private:
 
         if (!supported)
         {
-            status.setText("Flux reçu à " + juce::String((int) wantedRate)
-                           + " Hz. Cette sortie ne propose pas cette fréquence.",
+            status.setText("Flux re\u00e7u \u00e0 " + juce::String((int) wantedRate)
+                           + " Hz. Cette sortie ne propose pas cette fr\u00e9quence.",
                            juce::dontSendNotification);
             return;
         }
@@ -269,7 +269,7 @@ private:
         {
             const auto error = deviceManager.setAudioDeviceSetup(setup, true);
             if (error.isNotEmpty())
-                status.setText("Réglage audio impossible : " + error, juce::dontSendNotification);
+                status.setText("R\u00e9glage audio impossible : " + error, juce::dontSendNotification);
         }
     }
 
