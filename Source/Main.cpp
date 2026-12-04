@@ -2458,8 +2458,7 @@ public:
          controls.removeFromTop(5);
         inputLabel.setBounds(controls.removeFromTop(20));inputBox.setBounds(controls.removeFromTop(28));controls.removeFromTop(5);
         outputLabel.setBounds(controls.removeFromTop(20));outputBox.setBounds(controls.removeFromTop(28));refresh.setBounds(controls.removeFromTop(30));audioOutputButton.setBounds(controls.removeFromTop(44));
-        auto audioPanel=fxArea.removeFromBottom(38).reduced(2);
-        effectsButton.setBounds(audioPanel.removeFromRight(110).reduced(2));
+        fxArea.removeFromBottom(38); // Effects window is opened from the project toolbar.
         for(int i=0;i<EffectCount;++i) {
             const int col=i%3, row=i/3;
             auto cell=fxArea.withX(fxArea.getX()+col*(fxArea.getWidth()/3))
