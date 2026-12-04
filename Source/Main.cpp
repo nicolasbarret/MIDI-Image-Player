@@ -80,7 +80,7 @@ public:
 constexpr int PitchCount=12, MaxOctaves=11, MaxNotes=132, EffectCount=12;
 constexpr std::array<int,EffectCount> SavedEffectIds{{0,1,2,3,6,7,8,9,10,11,12,13}};
 const std::array<const char*,12> notes{"Do","Do#","R\u00e9","R\u00e9#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"};
-static juce::String noteLabel(int i){return juce::String::fromUTF8(notes[(size_t)(i%12)])+juce::String(3+i/12);}
+static juce::String noteLabel(int i){return juce::String::fromUTF8(notes[(size_t)(i%12)])+juce::String(1+i/12);}
 class MidiLearnButton final : public juce::TextButton {
 public:
     using juce::TextButton::TextButton;
@@ -172,7 +172,7 @@ private:
                 }
             }
             if(m.isNoteOff()) {
-                const int clipIndex=m.getNoteNumber()-48;
+                const int clipIndex=m.getNoteNumber()-24;
                 if(clipIndex>=0 && clipIndex<state->octaveCount*PitchCount) {
                     state->pendingNoteOffs.push_back(clipIndex);
                     while(state->pendingNoteOffs.size()>128) state->pendingNoteOffs.pop_front();
@@ -181,7 +181,7 @@ private:
             }
             if(m.isNoteOn()) {
                 const int midiNote=m.getNoteNumber();
-                const int clipIndex=midiNote-48; // MIDI Do3 is note 48
+                const int clipIndex=midiNote-24; // MIDI Do1 is note 24
                 if(clipIndex>=0 && clipIndex<state->octaveCount*PitchCount) {
                     auto& list=state->markers[(size_t)clipIndex];
                     if(!list.empty()) {
@@ -2036,7 +2036,7 @@ public:
 
 class OutputWindow final : public juce::DocumentWindow {
 public:
-    explicit OutputWindow(std::shared_ptr<VideoState> s):DocumentWindow("MIDI Player 4.0 | Sortie OBS",juce::Colours::black,allButtons){
+    explicit OutputWindow(std::shared_ptr<VideoState> s):DocumentWindow("MIDI Player 4.1 | Sortie OBS",juce::Colours::black,allButtons){
         setUsingNativeTitleBar(true);setContentOwned(new VideoOutputView(std::move(s)),true);setResizable(true,true);
         getConstrainer()->setFixedAspectRatio(16.0/9.0);setResizeLimits(480,270,1920,1080);centreWithSize(960,540);
     }
@@ -2170,7 +2170,7 @@ public:
          auto showPopup=[this](juce::TextButton& anchor,juce::PopupMenu menu,std::function<void(int)> callback){menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),[callback](int result){if(callback)callback(result);});};
          fileMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,"Nouveau projet");menu.addItem(2,"Ouvrir un projet...");menu.addSeparator();menu.addItem(3,"Enregistrer");menu.addItem(4,"Enregistrer sous...");showPopup(fileMenuButton,std::move(menu),[this](int id){if(id==1)newProjectAction();else if(id==2)chooseProjectToOpen();else if(id==3)saveProjectAction();else if(id==4)chooseProjectToSave();});};
          effectsMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,"S\u00e9quenceur de riffs");menu.addItem(2,"Effets audio et vid\u00e9o");showPopup(effectsMenuButton,std::move(menu),[this](int id){if(id==1){if(!riffWindow)riffWindow=std::make_unique<RiffSequencerWindow>(state,[this]{markProjectDirty();});riffWindow->syncControls();riffWindow->setVisible(true);riffWindow->toFront(true);}else if(id==2){if(!effectsWindow)effectsWindow=std::make_unique<EffectsWindow>(reverbName,reverbAmountSlider,reverbSizeSlider,reverbStyleBox,reverbLearn,stutterName,stutterAmountSlider,stutterLearn,bpmBox,divisionBox,reverbEnabledButton,delayEnabledButton,delayAmountSlider,chorusEnabledButton,chorusAmountSlider,flangerEnabledButton,flangerAmountSlider);effectsWindow->setVisible(true);effectsWindow->toFront(true);}});};
-         settingsMenuButton.onClick=[this,showPopup]{juce::PopupMenu backgrounds,accents,fonts,menu;const char* bgNames[]={"Noir","Anthracite","Bleu nuit","Vert sombre","Prune","Bordeaux","Marine","Ardoise","Brun profond","Gris graphite"};const char* acNames[]={"Vert","Bleu","Violet","Orange","Rouge","Blanc","Cyan","Rose","Jaune","Turquoise","Magenta","Vert citron"};const char* fontNames[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};for(int i=0;i<10;++i)backgrounds.addItem(100+i,bgNames[i],true,appearanceBackground.getSelectedId()==i+1);for(int i=0;i<12;++i)accents.addItem(200+i,acNames[i],true,appearanceAccent.getSelectedId()==i+1);for(int i=0;i<20;++i)fonts.addItem(500+i,fontNames[i],true,ReadableLookAndFeel::selectedFontName()==fontNames[i]);menu.addSubMenu("Couleur du fond",backgrounds);menu.addSubMenu("Couleur des traits",accents);menu.addSubMenu("Police d'\u00e9criture",fonts);juce::PopupMenu pcOctaves;for(int octave=3;octave<=8;++octave)pcOctaves.addItem(400+octave,"Do"+juce::String(octave),true,pcOctaveChoice.getSelectedId()==octave-2);menu.addSeparator();menu.addSubMenu("Octave du clavier PC",pcOctaves);menu.addItem(300,"Clavier PC activ\u00e9",true,pcKeyboardButton.getToggleState());showPopup(settingsMenuButton,std::move(menu),[this](int id){if(id>=100&&id<110)appearanceBackground.setSelectedId(id-99);else if(id>=200&&id<212)appearanceAccent.setSelectedId(id-199);else if(id>=500&&id<520){const char* names[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};ReadableLookAndFeel::selectedFontName()=names[id-500];settings->setValue("uiFont",ReadableLookAndFeel::selectedFontName());settings->saveIfNeeded();repaint();for(auto* c:getChildren())c->repaint();timeline.repaint();pinnedWaveform.repaint();}else if(id>=403&&id<=408)pcOctaveChoice.setSelectedId(id-402);else if(id==300)pcKeyboardButton.triggerClick();});};
+         settingsMenuButton.onClick=[this,showPopup]{juce::PopupMenu backgrounds,accents,fonts,menu;const char* bgNames[]={"Noir","Anthracite","Bleu nuit","Vert sombre","Prune","Bordeaux","Marine","Ardoise","Brun profond","Gris graphite"};const char* acNames[]={"Vert","Bleu","Violet","Orange","Rouge","Blanc","Cyan","Rose","Jaune","Turquoise","Magenta","Vert citron"};const char* fontNames[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};for(int i=0;i<10;++i)backgrounds.addItem(100+i,bgNames[i],true,appearanceBackground.getSelectedId()==i+1);for(int i=0;i<12;++i)accents.addItem(200+i,acNames[i],true,appearanceAccent.getSelectedId()==i+1);for(int i=0;i<20;++i)fonts.addItem(500+i,fontNames[i],true,ReadableLookAndFeel::selectedFontName()==fontNames[i]);menu.addSubMenu("Couleur du fond",backgrounds);menu.addSubMenu("Couleur des traits",accents);menu.addSubMenu("Police d'\u00e9criture",fonts);juce::PopupMenu pcOctaves;for(int octave=1;octave<=6;++octave)pcOctaves.addItem(400+octave,"Do"+juce::String(octave),true,pcOctaveChoice.getSelectedId()==octave);menu.addSeparator();menu.addSubMenu("Octave du clavier PC",pcOctaves);menu.addItem(300,"Clavier PC activ\u00e9",true,pcKeyboardButton.getToggleState());showPopup(settingsMenuButton,std::move(menu),[this](int id){if(id>=100&&id<110)appearanceBackground.setSelectedId(id-99);else if(id>=200&&id<212)appearanceAccent.setSelectedId(id-199);else if(id>=500&&id<520){const char* names[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};ReadableLookAndFeel::selectedFontName()=names[id-500];settings->setValue("uiFont",ReadableLookAndFeel::selectedFontName());settings->saveIfNeeded();repaint();for(auto* c:getChildren())c->repaint();timeline.repaint();pinnedWaveform.repaint();}else if(id>=401&&id<=406)pcOctaveChoice.setSelectedId(id-400);else if(id==300)pcKeyboardButton.triggerClick();});};
          volumeLabel.setText("Volume",juce::dontSendNotification);volumeSlider.setRange(0.0,200.0,1.0);volumeSlider.setTextBoxStyle(juce::Slider::TextBoxRight,false,54,22);volumeSlider.setTextValueSuffix(" %");volumeSlider.setValue(settings->getDoubleValue("masterVolume",100.0),juce::dontSendNotification);state->masterVolume.store((float)(volumeSlider.getValue()/100.0));volumeSlider.onValueChange=[this]{state->masterVolume.store((float)(volumeSlider.getValue()/100.0));settings->setValue("masterVolume",volumeSlider.getValue());settings->saveIfNeeded();};
          newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
@@ -2212,7 +2212,7 @@ public:
             if(!enabled)releasePcKeys();
             grabKeyboardFocus();
         };
-        for(int octave=3;octave<=8;++octave)pcOctaveChoice.addItem("PC Do"+juce::String(octave),octave-2);
+        for(int octave=1;octave<=6;++octave)pcOctaveChoice.addItem("PC Do"+juce::String(octave),octave);
         pcOctaveChoice.setSelectedId(settings->getIntValue("pcKeyboardOctave",1),juce::dontSendNotification);
         pcOctaveChoice.onChange=[this]{settings->setValue("pcKeyboardOctave",pcOctaveChoice.getSelectedId());settings->saveIfNeeded();};
         effectsButton.onClick=[this]{
@@ -2588,7 +2588,7 @@ public:
         const int semitone=pcKeySemitone(key);
         if(semitone<0||semitone>=12)return false;
         const int octave=juce::jlimit(0,5,pcOctaveChoice.getSelectedId()-1);
-        const int midiNote=48+octave*12+semitone;
+        const int midiNote=24+octave*12+semitone;
         const int keyCode=key.getKeyCode();
         if(pcHeldKeys.find(keyCode)==pcHeldKeys.end()) {
             pcHeldKeys[keyCode]=midiNote;
@@ -3261,13 +3261,13 @@ private:
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow():DocumentWindow("MIDI Player 4.0",juce::Colour(0xff050705),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MainView(),true);setResizable(true,true);if(auto* display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())setBounds(display->userArea);else centreWithSize(1920,1080);}
+    MainWindow():DocumentWindow("MIDI Player 4.1",juce::Colour(0xff050705),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MainView(),true);setResizable(true,true);if(auto* display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())setBounds(display->userArea);else centreWithSize(1920,1080);}
     void closeButtonPressed() override {juce::JUCEApplication::getInstance()->systemRequestedQuit();}
 };
 class App final : public juce::JUCEApplication {
 public:
-    const juce::String getApplicationName() override{return "MIDI Player 4.0";}
-    const juce::String getApplicationVersion() override{return "4.0.0";}
+    const juce::String getApplicationName() override{return "MIDI Player 4.1";}
+    const juce::String getApplicationVersion() override{return "4.1.0";}
     bool moreThanOneInstanceAllowed() override{return false;}
     void initialise(const juce::String&) override {window=std::make_unique<MainWindow>();window->setVisible(true);window->toFront(true);}
     void shutdown() override {window.reset();}
