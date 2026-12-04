@@ -1976,6 +1976,68 @@ public:
     void clearPreparedClips() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->clearPreparedClips(); }
 };
 
+class EffectsPanel final : public juce::Component
+{
+public:
+    EffectsPanel(juce::Label& rn, juce::Slider& ra, juce::Slider& rs, juce::ComboBox& rstyle,
+                 juce::MidiLearnButton& rl, juce::Label& sn, juce::Slider& sa,
+                 juce::MidiLearnButton& sl, juce::ComboBox& bpmBox, juce::ComboBox& divBox)
+        : reverbName(rn), reverbAmount(ra), reverbSize(rs), reverbStyle(rstyle), reverbLearn(rl),
+          stutterName(sn), stutterAmount(sa), stutterLearn(sl), bpm(bpmBox), division(divBox)
+    {
+        for (auto* c : std::array<juce::Component*, 10>{&rn,&ra,&rs,&rstyle,&rl,&sn,&sa,&sl,&bpmBox,&divBox})
+            addAndMakeVisible(c);
+    }
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(ReadableLookAndFeel::background());
+        g.setColour(ReadableLookAndFeel::neon().withAlpha(0.65f));
+        g.drawFittedText("EFFETS AUDIO", 18, 12, getWidth()-36, 28, juce::Justification::centredLeft, 1);
+        g.setColour(ReadableLookAndFeel::white().withAlpha(0.55f));
+        g.drawFittedText("Réglages appliqués au son des clips vidéo.", 18, 42,
+                         getWidth()-36, 22, juce::Justification::centredLeft, 1);
+    }
+    void resized() override
+    {
+        auto area=getLocalBounds().reduced(18); area.removeFromTop(76);
+        auto left=area.removeFromLeft((area.getWidth()-18)/2);
+        auto right=area;
+        reverbName.setBounds(left.removeFromTop(26));
+        reverbAmount.setBounds(left.removeFromTop(34));
+        reverbSize.setBounds(left.removeFromTop(34));
+        reverbStyle.setBounds(left.removeFromTop(32));
+        reverbLearn.setBounds(left.removeFromTop(30));
+        stutterName.setBounds(right.removeFromTop(26));
+        stutterAmount.setBounds(right.removeFromTop(34));
+        stutterLearn.setBounds(right.removeFromTop(30));
+        right.removeFromTop(24);
+        auto tempo=right.removeFromTop(32);
+        bpm.setBounds(tempo.removeFromLeft(tempo.getWidth()/2).reduced(2));
+        division.setBounds(tempo.reduced(2));
+    }
+private:
+    juce::Label& reverbName; juce::Slider& reverbAmount; juce::Slider& reverbSize;
+    juce::ComboBox& reverbStyle; juce::MidiLearnButton& reverbLearn;
+    juce::Label& stutterName; juce::Slider& stutterAmount; juce::MidiLearnButton& stutterLearn;
+    juce::ComboBox& bpm; juce::ComboBox& division;
+};
+
+class EffectsWindow final : public juce::DocumentWindow
+{
+public:
+    EffectsWindow(juce::Label& rn, juce::Slider& ra, juce::Slider& rs, juce::ComboBox& rstyle,
+                  juce::MidiLearnButton& rl, juce::Label& sn, juce::Slider& sa,
+                  juce::MidiLearnButton& sl, juce::ComboBox& bpm, juce::ComboBox& div)
+        : DocumentWindow("Effects", ReadableLookAndFeel::background(), allButtons)
+    {
+        setUsingNativeTitleBar(true);
+        setContentOwned(new EffectsPanel(rn,ra,rs,rstyle,rl,sn,sa,sl,bpm,div), true);
+        setResizable(true,true);
+        centreWithSize(620,300);
+    }
+    void closeButtonPressed() override { setVisible(false); }
+};
+
 class MainView final : public juce::Component, private juce::Timer {
 public:
     MainView():state(std::make_shared<VideoState>()),router(state),timeline(state),pinnedWaveform(timeline){
@@ -1987,12 +2049,20 @@ public:
         state->octaveCount=juce::jlimit(1,MaxOctaves,settings->getIntValue("octaveCount",1));
         timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(pinnedWaveform); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
-        addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);
+        addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);addAndMakeVisible(effectsButton);
         addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
         saveProject.setButtonText("Enregistrer");saveProject.onClick=[this]{saveProjectAction();};
         saveAsProject.setButtonText("Enregistrer sous");saveAsProject.onClick=[this]{chooseProjectToSave();};
+        effectsButton.setButtonText("Effects");
+        effectsButton.onClick=[this]{
+            if(!effectsWindow) effectsWindow=std::make_unique<EffectsWindow>(
+                reverbName,reverbAmountSlider,reverbSizeSlider,reverbStyleBox,reverbLearn,
+                stutterName,stutterAmountSlider,stutterLearn,bpmBox,divisionBox);
+            effectsWindow->setVisible(true);
+            effectsWindow->toFront(true);
+        };
         riffButton.setButtonText("Séquenceur de riffs");
         riffButton.onClick=[this]{
             if(!riffWindow) riffWindow=std::make_unique<RiffSequencerWindow>(state,[this]{markProjectDirty();});
@@ -2013,10 +2083,10 @@ public:
             box->setColour(juce::ComboBox::arrowColourId,juce::Colour(0xff39ff14));
         }
         addAndMakeVisible(inputLabel);addAndMakeVisible(outputLabel);addAndMakeVisible(inputBox);addAndMakeVisible(outputBox);addAndMakeVisible(refresh);addAndMakeVisible(detectionMode);
-        addAndMakeVisible(reverbName); addAndMakeVisible(stutterName);
-        addAndMakeVisible(reverbLearn); addAndMakeVisible(stutterLearn);
-        addAndMakeVisible(reverbAmountSlider); addAndMakeVisible(stutterAmountSlider); addAndMakeVisible(reverbSizeSlider); addAndMakeVisible(reverbStyleBox);
-        addAndMakeVisible(bpmBox); addAndMakeVisible(divisionBox);
+        
+        
+        
+        
         reverbName.setText("RÉVERB",juce::dontSendNotification);
         reverbSizeSlider.setRange(0.0,1.0,0.01); reverbSizeSlider.setTextBoxStyle(juce::Slider::TextBoxRight,false,42,18); reverbSizeSlider.setValue(settings->getDoubleValue("reverbSize",0.5),juce::dontSendNotification); state->reverbSize.store((float)reverbSizeSlider.getValue());
         reverbStyleBox.addItem("Room",1); reverbStyleBox.addItem("Hall",2); reverbStyleBox.addItem("Space",3); reverbStyleBox.setSelectedId(settings->getIntValue("reverbStyle",1),juce::dontSendNotification); state->reverbStyle.store(reverbStyleBox.getSelectedId()-1);
@@ -2240,7 +2310,7 @@ public:
         openProject.setBounds(projectBar.removeFromLeft(130));projectBar.removeFromLeft(7);
         saveProject.setBounds(projectBar.removeFromLeft(115));projectBar.removeFromLeft(7);
         saveAsProject.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(8);
-        riffButton.setBounds(projectBar.removeFromLeft(180));
+        riffButton.setBounds(projectBar.removeFromLeft(180));projectBar.removeFromLeft(8);effectsButton.setBounds(projectBar.removeFromLeft(90));
         a.removeFromTop(8);
         auto top=a.removeFromTop(260);
         auto fxArea=top.removeFromRight(760).reduced(8);
@@ -2255,16 +2325,8 @@ public:
          controls.removeFromTop(5);
         inputLabel.setBounds(controls.removeFromTop(20));inputBox.setBounds(controls.removeFromTop(28));controls.removeFromTop(5);
         outputLabel.setBounds(controls.removeFromTop(20));outputBox.setBounds(controls.removeFromTop(28));refresh.setBounds(controls.removeFromTop(30));audioOutputButton.setBounds(controls.removeFromTop(44));
-        auto audioPanel=fxArea.removeFromBottom(104).reduced(2);
-        auto revCell=audioPanel.removeFromLeft(audioPanel.getWidth()/4).reduced(3);
-        auto stutCell=audioPanel.removeFromLeft(audioPanel.getWidth()/3).reduced(3);
-        auto bpmCell=audioPanel.removeFromLeft(audioPanel.getWidth()/2).reduced(3);
-        auto divCell=audioPanel.reduced(3);
-        reverbName.setBounds(revCell.removeFromTop(18)); reverbAmountSlider.setBounds(revCell.removeFromTop(22)); reverbSizeSlider.setBounds(revCell.removeFromTop(22)); reverbStyleBox.setBounds(revCell.removeFromTop(22)); reverbLearn.setBounds(revCell.removeFromTop(22));
-        stutterName.setBounds(stutCell.removeFromTop(18)); stutterAmountSlider.setBounds(stutCell.removeFromTop(24)); stutterLearn.setBounds(stutCell.removeFromTop(24));
-        bpmCell.removeFromTop(18); bpmBox.setBounds(bpmCell.removeFromTop(28));
-        divCell.removeFromTop(18); divisionBox.setBounds(divCell.removeFromTop(28));
-        fxArea.removeFromTop(3);
+        auto audioPanel=fxArea.removeFromBottom(38).reduced(2);
+        effectsButton.setBounds(audioPanel.removeFromRight(110).reduced(2));
         for(int i=0;i<EffectCount;++i) {
             const int col=i%3, row=i/3;
             auto cell=fxArea.withX(fxArea.getX()+col*(fxArea.getWidth()/3))
@@ -2842,8 +2904,8 @@ private:
     bool batchPreloadActive = false;
     juce::String lastPreloadMessage;
     ReadableLookAndFeel readableLookAndFeel;
-    juce::TextButton newProject,openProject,saveProject,saveAsProject,riffButton;
-    std::unique_ptr<RiffSequencerWindow> riffWindow;
+    juce::TextButton newProject,openProject,saveProject,saveAsProject,riffButton,effectsButton;
+    std::unique_ptr<RiffSequencerWindow> riffWindow;std::unique_ptr<EffectsWindow> effectsWindow;
     std::array<juce::Label,EffectCount> effectNameLabels;
     std::array<MidiLearnButton,EffectCount> effectLearnButtons;
     juce::Label reverbName,stutterName;
