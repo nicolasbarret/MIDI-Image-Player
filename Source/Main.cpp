@@ -2515,6 +2515,12 @@ public:
             b.setColour(juce::TextButton::textColourOffId,ReadableLookAndFeel::white());
             b.setColour(juce::TextButton::textColourOnId,ReadableLookAndFeel::neon());
         };
+        setButtonPalette(fileMenuButton); setButtonPalette(effectsMenuButton); setButtonPalette(settingsMenuButton);
+        volumeSlider.setColour(juce::Slider::trackColourId,ReadableLookAndFeel::neon());
+        volumeSlider.setColour(juce::Slider::thumbColourId,ReadableLookAndFeel::neon());
+        volumeSlider.setColour(juce::Slider::textBoxTextColourId,ReadableLookAndFeel::white());
+        volumeSlider.setColour(juce::Slider::textBoxBackgroundColourId,ReadableLookAndFeel::panel());
+        volumeSlider.setColour(juce::Slider::textBoxOutlineColourId,ReadableLookAndFeel::neon());
         setButtonPalette(newProject); setButtonPalette(openProject); setButtonPalette(saveProject);
         setButtonPalette(saveAsProject); setButtonPalette(riffButton); setButtonPalette(effectsButton);
         setButtonPalette(pcKeyboardButton); setButtonPalette(openVideo); setButtonPalette(play);
