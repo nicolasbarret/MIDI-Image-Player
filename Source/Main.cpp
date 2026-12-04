@@ -2482,15 +2482,21 @@ public:
         readableLookAndFeel.setColour(juce::ComboBox::arrowColourId,ReadableLookAndFeel::neon());
         readableLookAndFeel.setColour(juce::PopupMenu::backgroundColourId,ReadableLookAndFeel::background());
         readableLookAndFeel.setColour(juce::PopupMenu::highlightedBackgroundColourId,ReadableLookAndFeel::neon());
-        for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&riffButton,&effectsButton,&pcKeyboardButton,
-                     &openVideo,&play,&pause,&stop,&panicButton,&addMarker,&eraseMarker,&autoMarkerButton,
-                     &clearAllMarkersButton,&undoMarkersButton,&redoMarkersButton,&refresh,&outputButton,
-                     &audioOutputButton,&preloadClipButton,&preloadAllButton,&unloadAllButton}) {
-            b->setColour(juce::TextButton::buttonColourId,ReadableLookAndFeel::panel());
-            b->setColour(juce::TextButton::buttonOnColourId,ReadableLookAndFeel::neon().withAlpha(0.22f));
-            b->setColour(juce::TextButton::textColourOffId,ReadableLookAndFeel::white());
-            b->setColour(juce::TextButton::textColourOnId,ReadableLookAndFeel::neon());
-        }
+        auto setButtonPalette = [this](juce::Button& b) {
+            b.setColour(juce::TextButton::buttonColourId,ReadableLookAndFeel::panel());
+            b.setColour(juce::TextButton::buttonOnColourId,ReadableLookAndFeel::neon().withAlpha(0.22f));
+            b.setColour(juce::TextButton::textColourOffId,ReadableLookAndFeel::white());
+            b.setColour(juce::TextButton::textColourOnId,ReadableLookAndFeel::neon());
+        };
+        setButtonPalette(newProject); setButtonPalette(openProject); setButtonPalette(saveProject);
+        setButtonPalette(saveAsProject); setButtonPalette(riffButton); setButtonPalette(effectsButton);
+        setButtonPalette(pcKeyboardButton); setButtonPalette(openVideo); setButtonPalette(play);
+        setButtonPalette(pause); setButtonPalette(stop); setButtonPalette(panicButton);
+        setButtonPalette(addMarker); setButtonPalette(eraseMarker); setButtonPalette(autoMarkerButton);
+        setButtonPalette(clearAllMarkersButton); setButtonPalette(undoMarkersButton);
+        setButtonPalette(redoMarkersButton); setButtonPalette(refresh); setButtonPalette(outputButton);
+        setButtonPalette(audioOutputButton); setButtonPalette(preloadClipButton);
+        setButtonPalette(preloadAllButton); setButtonPalette(unloadAllButton);
         for(auto* box:{&appearanceBackground,&appearanceAccent,&pcOctaveChoice,&noteChoice,&clipDurationChoice,
                        &inputBox,&outputBox,&octaveChoice,&detectionSensitivity,&videoFadeDurationChoice,&audioFadeDurationChoice}) {
             box->setColour(juce::ComboBox::backgroundColourId,ReadableLookAndFeel::panel());
@@ -2545,13 +2551,14 @@ public:
         }
         return true;
     }
-    void keyStateChanged(bool,juce::Component*) override {
+    bool keyStateChanged(bool,juce::Component*) override {
         for(auto it=pcHeldKeys.begin();it!=pcHeldKeys.end();) {
             if(!juce::KeyPress::isKeyCurrentlyDown(it->first)) {
                 queuePcNote(it->second,false);
                 it=pcHeldKeys.erase(it);
             } else ++it;
         }
+        return true;
     }
     void releasePcKeys() {
         for(const auto& item:pcHeldKeys)queuePcNote(item.second,false);
