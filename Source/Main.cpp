@@ -28,7 +28,7 @@ private:
 public:
     static juce::Colour white() { return juce::Colour(0xfff4fff2); }
     static juce::Font uiFont(float height, int style = juce::Font::plain) {
-        return juce::Font(juce::FontOptions(juce::String("Segoe UI"), height, style));
+        return juce::Font(juce::FontOptions(juce::String("Arial"), height, style));
     }
 
     ReadableLookAndFeel() {
@@ -221,7 +221,7 @@ public:
     void refreshHeight(){setSize(getWidth(),requiredHeight());repaint();}
     void setWaveform(std::vector<float> peaks){waveform=std::move(peaks);repaint();}
     void paintPinnedWaveform(juce::Graphics& g,juce::Rectangle<int> bounds) const {
-        auto r=bounds.toFloat(); const float left=8.0f,right=8.0f;
+        auto r=bounds.toFloat(); const float left=78.0f,right=12.0f;
         g.setColour(juce::Colour(0xff090d09));g.fillRoundedRectangle(r,4.0f);
         if(!waveform.empty()) {
             const double first=juce::jlimit(0.0,1.0,viewStart/duration);
@@ -418,13 +418,13 @@ private:
 class PinnedWaveform final : public juce::Component {
 public:
     explicit PinnedWaveform(MarkerTimeline& t):timeline(t){}
-    void paint(juce::Graphics& g) override {timeline.paintPinnedWaveform(g,getLocalBounds().reduced(2));}
+    void paint(juce::Graphics& g) override {timeline.paintPinnedWaveform(g,getLocalBounds());}
     void mouseDown(const juce::MouseEvent& e) override {
-        const float x=e.position.x-8.0f,width=juce::jmax(1.0f,(float)getWidth()-16.0f);
+        const float x=e.position.x-78.0f,width=juce::jmax(1.0f,(float)getWidth()-90.0f);
         if(e.mods.isShiftDown()){selecting=true;timeline.beginPinnedSelection(x,width);}
         else timeline.seekPinned(x,width);
     }
-    void mouseDrag(const juce::MouseEvent& e) override {if(selecting)timeline.dragPinnedSelection(e.position.x-8.0f,juce::jmax(1.0f,(float)getWidth()-16.0f));}
+    void mouseDrag(const juce::MouseEvent& e) override {if(selecting)timeline.dragPinnedSelection(e.position.x-78.0f,juce::jmax(1.0f,(float)getWidth()-90.0f));}
     void mouseUp(const juce::MouseEvent&) override {if(selecting){selecting=false;timeline.endPinnedSelection();}}
 private:
     MarkerTimeline& timeline;bool selecting=false;
@@ -1881,7 +1881,7 @@ public:
             const int noteIndex = noteCount - 1 - row;
             const float y = (float)top + row * cellH;
             g.setColour(juce::Colour(0xffd9e3d8));
-            g.setFont(12.0f);
+            g.setFont(ReadableLookAndFeel::uiFont(12.0f));
             g.drawText(noteLabel(noteIndex), 3, (int)y, labelWidth - 8, (int)cellH, juce::Justification::centredRight);
             for (int step = 0; step < 16; ++step)
             {
