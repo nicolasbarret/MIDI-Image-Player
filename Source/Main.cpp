@@ -1980,8 +1980,8 @@ class EffectsPanel final : public juce::Component
 {
 public:
     EffectsPanel(juce::Label& rn, juce::Slider& ra, juce::Slider& rs, juce::ComboBox& rstyle,
-                 juce::MidiLearnButton& rl, juce::Label& sn, juce::Slider& sa,
-                 juce::MidiLearnButton& sl, juce::ComboBox& bpmBox, juce::ComboBox& divBox)
+                 MidiLearnButton& rl, juce::Label& sn, juce::Slider& sa,
+                 MidiLearnButton& sl, juce::ComboBox& bpmBox, juce::ComboBox& divBox)
         : reverbName(rn), reverbAmount(ra), reverbSize(rs), reverbStyle(rstyle), reverbLearn(rl),
           stutterName(sn), stutterAmount(sa), stutterLearn(sl), bpm(bpmBox), division(divBox)
     {
@@ -2017,8 +2017,8 @@ public:
     }
 private:
     juce::Label& reverbName; juce::Slider& reverbAmount; juce::Slider& reverbSize;
-    juce::ComboBox& reverbStyle; juce::MidiLearnButton& reverbLearn;
-    juce::Label& stutterName; juce::Slider& stutterAmount; juce::MidiLearnButton& stutterLearn;
+    juce::ComboBox& reverbStyle; MidiLearnButton& reverbLearn;
+    juce::Label& stutterName; juce::Slider& stutterAmount; MidiLearnButton& stutterLearn;
     juce::ComboBox& bpm; juce::ComboBox& division;
 };
 
@@ -2026,8 +2026,8 @@ class EffectsWindow final : public juce::DocumentWindow
 {
 public:
     EffectsWindow(juce::Label& rn, juce::Slider& ra, juce::Slider& rs, juce::ComboBox& rstyle,
-                  juce::MidiLearnButton& rl, juce::Label& sn, juce::Slider& sa,
-                  juce::MidiLearnButton& sl, juce::ComboBox& bpm, juce::ComboBox& div)
+                  MidiLearnButton& rl, juce::Label& sn, juce::Slider& sa,
+                  MidiLearnButton& sl, juce::ComboBox& bpm, juce::ComboBox& div)
         : DocumentWindow("Effects", ReadableLookAndFeel::background(), allButtons)
     {
         setUsingNativeTitleBar(true);
