@@ -222,7 +222,7 @@ public:
     void setWaveform(std::vector<float> peaks){waveform=std::move(peaks);repaint();}
     void paintPinnedWaveform(juce::Graphics& g,juce::Rectangle<int> bounds) const {
         auto r=bounds.toFloat(); const float left=78.0f,right=12.0f;
-        g.setColour(juce::Colour(0xff090d09));g.fillRoundedRectangle(r,4.0f);
+        g.setColour(ReadableLookAndFeel::panel());g.fillRoundedRectangle(r,4.0f);
         if(!waveform.empty()) {
             const double first=juce::jlimit(0.0,1.0,viewStart/duration);
             const double last=juce::jlimit(0.0,1.0,(viewStart+visibleDuration())/duration);
@@ -230,7 +230,7 @@ public:
             const size_t finish=juce::jmax(begin+1,juce::jmin(waveform.size(),(size_t)std::ceil(last*waveform.size())));
             const int pixels=juce::jmax(1,(int)(r.getWidth()-left-right));
             const float mid=r.getCentreY(),half=r.getHeight()*0.40f;
-            g.setColour(juce::Colour(0xff39ff14).withAlpha(0.92f));
+            g.setColour(ReadableLookAndFeel::neon().withAlpha(0.92f));
             for(int px=0;px<pixels;++px) {
                 const size_t a=begin+(size_t)(((juce::int64)px*(finish-begin))/pixels);
                 const size_t b=juce::jmax(a+1,begin+(size_t)(((juce::int64)(px+1)*(finish-begin))/pixels));
@@ -244,13 +244,13 @@ public:
         if(analysisEnd>=0.0) {
             const float x1=left+(float)((analysisStart-viewStart)/visibleDuration())*(r.getWidth()-left-right);
             const float x2=left+(float)((analysisEnd-viewStart)/visibleDuration())*(r.getWidth()-left-right);
-            g.setColour(juce::Colour(0xff39ff14).withAlpha(0.18f));
+            g.setColour(ReadableLookAndFeel::neon().withAlpha(0.18f));
             g.fillRect(juce::Rectangle<float>(juce::jmin(x1,x2),r.getY(),std::abs(x2-x1),r.getHeight()));
         }
         double playhead=0.0;{const juce::ScopedLock sl(state->lock);playhead=state->playhead;}
         const float playX=left+(float)((playhead-viewStart)/visibleDuration())*(r.getWidth()-left-right);
-        g.setColour(juce::Colour(0xfff4fff2).withAlpha(0.9f));g.drawLine(playX,r.getY(),playX,r.getBottom(),1.4f);
-        if(selectedMarkerTime>=0.0) { const float markerX=left+(float)((selectedMarkerTime-viewStart)/visibleDuration())*(r.getWidth()-left-right); g.setColour(juce::Colour(0xffffb000)); g.drawLine(markerX,r.getY(),markerX,r.getBottom(),2.2f); }
+        g.setColour(ReadableLookAndFeel::neon().withAlpha(0.95f));g.drawLine(playX,r.getY(),playX,r.getBottom(),1.5f);
+        if(selectedMarkerTime>=0.0) { const float markerX=left+(float)((selectedMarkerTime-viewStart)/visibleDuration())*(r.getWidth()-left-right); g.setColour(ReadableLookAndFeel::neon().brighter(0.25f)); g.drawLine(markerX,r.getY(),markerX,r.getBottom(),2.4f); }
     }
     void seekPinned(float x,float width) {
         const double t=xToTime(x,0.0f,width);{const juce::ScopedLock sl(state->lock);state->playhead=t;}
@@ -280,7 +280,7 @@ public:
     }
     void setEraseMode(bool enabled){eraseMode=enabled;setMouseCursor(enabled?juce::MouseCursor::CrosshairCursor:juce::MouseCursor::PointingHandCursor);repaint();}
     void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colour(0xff050705));
+        g.fillAll(ReadableLookAndFeel::background());
         auto r=getLocalBounds().toFloat(); float left=78.0f, right=12.0f, top=25.0f;
         g.setColour(juce::Colour(0xffb8ffad)); g.setFont(ReadableLookAndFeel::uiFont(12.0f));
         g.drawText("Zoom x"+juce::String(zoom,1)+"   |   Molette : zoom   |   Maj + molette : déplacement",48,2,(int)r.getWidth()-60,19,juce::Justification::centredLeft);
@@ -291,25 +291,25 @@ public:
         g.setFont(ReadableLookAndFeel::uiFont(13.0f,juce::Font::bold));
         for(int i=0;i<activeNotes;++i){
             float y=top+i*trackH;
-            g.setColour(i%2?juce::Colour(0xff101810):juce::Colour(0xff0b100b));
+            g.setColour(ReadableLookAndFeel::panel().darker(i%2?0.04f:0.12f));
             g.fillRect(left,y,r.getWidth()-left-right,trackH-1.0f);
             g.setColour(juce::Colour(0xffd8ffd1));
             g.drawText(noteLabel(i),4,(int)y,68,(int)trackH,juce::Justification::centredLeft);
             const juce::ScopedLock sl(state->lock);
             for(double t:state->markers[(size_t)i]){
                 float x=timeToX(t,left,r.getWidth()-left-right);
-                g.setColour(juce::Colour(0xff39ff14));
+                g.setColour(ReadableLookAndFeel::neon());
                 juce::Path p;p.addTriangle(x,y+3,x-5,y+trackH-4,x+5,y+trackH-4);g.fillPath(p);
                 g.drawLine(x,y+trackH-5,x,y+trackH-1,1.0f);
             }
         }
-        g.setColour(juce::Colour(0xfff4fff2).withAlpha(0.85f));
+        g.setColour(ReadableLookAndFeel::neon().withAlpha(0.95f));
         const float px=timeToX(state->playhead,left,r.getWidth()-left-right);
         g.drawLine(px,top,px,top+trackArea,1.3f);
         // Waveform is painted inside the same timeline component and uses exactly the same time transform as note markers.
         const float waveY=top+(float)activeNotes*trackH+5.0f;
         juce::Rectangle<float> waveBounds(left,waveY,r.getWidth()-left-right,72.0f);
-        g.setColour(juce::Colour(0xff090d09));g.fillRoundedRectangle(waveBounds,4.0f);
+        g.setColour(ReadableLookAndFeel::panel());g.fillRoundedRectangle(waveBounds,4.0f);
         if(!waveform.empty()) {
             const double first=juce::jlimit(0.0,1.0,viewStart/duration);
             const double last=juce::jlimit(0.0,1.0,(viewStart+visibleDuration())/duration);
@@ -317,7 +317,7 @@ public:
             const size_t finish=juce::jmax(begin+1,juce::jmin(waveform.size(),(size_t)std::ceil(last*waveform.size())));
             const int pixels=juce::jmax(1,(int)waveBounds.getWidth());
             const float mid=waveBounds.getCentreY(),half=waveBounds.getHeight()*0.40f;
-            g.setColour(juce::Colour(0xff39ff14).withAlpha(0.92f));
+            g.setColour(ReadableLookAndFeel::neon().withAlpha(0.92f));
             for(int pxw=0;pxw<pixels;++pxw) {
                 const size_t a=begin+(size_t)(((juce::int64)pxw*(finish-begin))/pixels);
                 const size_t b=juce::jmax(a+1,begin+(size_t)(((juce::int64)(pxw+1)*(finish-begin))/pixels));
@@ -325,9 +325,9 @@ public:
                 const float h=juce::jlimit(1.0f,half,peak*half);g.drawVerticalLine((int)(waveBounds.getX()+pxw),mid-h,mid+h);
             }
         } else {g.setColour(juce::Colours::white.withAlpha(0.45f));g.setFont(ReadableLookAndFeel::uiFont(12.0f));g.drawText("Forme d'onde audio en attente",waveBounds.toNearestInt(),juce::Justification::centred);}
-        if(analysisEnd>=0.0){const float x1=timeToX(analysisStart,left,r.getWidth()-left-right),x2=timeToX(analysisEnd,left,r.getWidth()-left-right);g.setColour(juce::Colour(0xff39ff14).withAlpha(0.18f));g.fillRect(juce::Rectangle<float>(juce::jmin(x1,x2),waveBounds.getY(),std::abs(x2-x1),waveBounds.getHeight()));}
-        const float wavePlayX=timeToX(state->playhead,left,r.getWidth()-left-right);g.setColour(juce::Colours::white.withAlpha(0.9f));g.drawLine(wavePlayX,waveBounds.getY(),wavePlayX,waveBounds.getBottom(),1.4f);
-        if(selectedMarkerTime>=0.0){const float markerX=timeToX(selectedMarkerTime,left,r.getWidth()-left-right);g.setColour(juce::Colour(0xffffb000));g.drawLine(markerX,waveBounds.getY(),markerX,waveBounds.getBottom(),2.2f);}
+        if(analysisEnd>=0.0){const float x1=timeToX(analysisStart,left,r.getWidth()-left-right),x2=timeToX(analysisEnd,left,r.getWidth()-left-right);g.setColour(ReadableLookAndFeel::neon().withAlpha(0.18f));g.fillRect(juce::Rectangle<float>(juce::jmin(x1,x2),waveBounds.getY(),std::abs(x2-x1),waveBounds.getHeight()));}
+        const float wavePlayX=timeToX(state->playhead,left,r.getWidth()-left-right);g.setColour(ReadableLookAndFeel::neon().withAlpha(0.95f));g.drawLine(wavePlayX,waveBounds.getY(),wavePlayX,waveBounds.getBottom(),1.4f);
+        if(selectedMarkerTime>=0.0){const float markerX=timeToX(selectedMarkerTime,left,r.getWidth()-left-right);g.setColour(ReadableLookAndFeel::neon().brighter(0.25f));g.drawLine(markerX,waveBounds.getY(),markerX,waveBounds.getBottom(),2.4f);}
     }
     void mouseDown(const juce::MouseEvent& e) override {
         auto r=getLocalBounds().toFloat(); float left=78.0f,right=12.0f,top=25.0f;
@@ -353,7 +353,7 @@ public:
             if(erased && changed)changed(row);
             dragging=false;repaint();return;
         }
-        if(dragIndex>=0){dragging=true;moveMarker(clicked);} else {dragging=false;{const juce::ScopedLock sl(state->lock);state->playhead=juce::jlimit(0.0,duration,clicked);}if(seeked)seeked(clicked);repaint();}
+        if(dragIndex>=0){dragging=true;{const juce::ScopedLock sl(state->lock);selectedMarkerTime=state->markers[(size_t)row][(size_t)dragIndex];}if(viewChanged)viewChanged();moveMarker(clicked);} else {dragging=false;{const juce::ScopedLock sl(state->lock);state->playhead=juce::jlimit(0.0,duration,clicked);}if(seeked)seeked(clicked);repaint();}
     }
     void mouseDrag(const juce::MouseEvent& e) override {
         auto r=getLocalBounds().toFloat();
@@ -408,7 +408,7 @@ private:
     float timeToX(double t,float left,float width) const { return left+(float)((t-viewStart)/visibleDuration())*width; }
     void moveMarker(double t){
         { const juce::ScopedLock sl(state->lock);auto& v=state->markers[(size_t)dragRow];
-          if(dragIndex>=0&&dragIndex<(int)v.size()) v[(size_t)dragIndex]=juce::jlimit(0.0,duration,t); }
+          if(dragIndex>=0&&dragIndex<(int)v.size()) { v[(size_t)dragIndex]=juce::jlimit(0.0,duration,t); selectedMarkerTime=v[(size_t)dragIndex]; } }
         if(seeked) seeked(juce::jlimit(0.0,duration,t));
         repaint();
     }
@@ -2168,12 +2168,23 @@ public:
         appearanceBackground.addItem("Fond : Bleu nuit",3);
         appearanceBackground.addItem("Fond : Vert sombre",4);
         appearanceBackground.addItem("Fond : Prune",5);
+        appearanceBackground.addItem("Fond : Bordeaux",6);
+        appearanceBackground.addItem("Fond : Marine",7);
+        appearanceBackground.addItem("Fond : Ardoise",8);
+        appearanceBackground.addItem("Fond : Brun profond",9);
+        appearanceBackground.addItem("Fond : Gris graphite",10);
         appearanceAccent.addItem("Traits : Vert",1);
         appearanceAccent.addItem("Traits : Bleu",2);
         appearanceAccent.addItem("Traits : Violet",3);
         appearanceAccent.addItem("Traits : Orange",4);
         appearanceAccent.addItem("Traits : Rouge",5);
         appearanceAccent.addItem("Traits : Blanc",6);
+        appearanceAccent.addItem("Traits : Cyan",7);
+        appearanceAccent.addItem("Traits : Rose",8);
+        appearanceAccent.addItem("Traits : Jaune",9);
+        appearanceAccent.addItem("Traits : Turquoise",10);
+        appearanceAccent.addItem("Traits : Magenta",11);
+        appearanceAccent.addItem("Traits : Vert citron",12);
         appearanceBackground.setSelectedId(settings->getIntValue("appearanceBackground",1),juce::dontSendNotification);
         appearanceAccent.setSelectedId(settings->getIntValue("appearanceAccent",1),juce::dontSendNotification);
         appearanceBackground.onChange=[this]{applyAppearance();};
@@ -2398,7 +2409,7 @@ public:
             videoStatus.setText("Tous les clips préchargés ont été déchargés. Les marqueurs sont conservés.",juce::dontSendNotification);
         };
         preloadProgressBar.setColour(juce::ProgressBar::backgroundColourId,juce::Colour(0xff101610));
-        preloadProgressBar.setColour(juce::ProgressBar::foregroundColourId,juce::Colour(0xff39ff14));
+        preloadProgressBar.setColour(juce::ProgressBar::foregroundColourId,ReadableLookAndFeel::neon());
         preloadStatusLabel.setColour(juce::Label::textColourId,juce::Colour(0xffd8ffd1));
         preloadStatusLabel.setText("Choisis une note, place son marqueur, puis précharge manuellement.",juce::dontSendNotification);
         noteChoice.onChange=[this]{updatePreloadSelectionText();timeline.focusMarker(noteChoice.getSelectedId()-1);pinnedWaveform.repaint();};
@@ -2461,14 +2472,18 @@ public:
     }
 
     void applyAppearance() {
-        const std::array<juce::Colour,5> backgrounds{{
+        const std::array<juce::Colour,10> backgrounds{{
             juce::Colour(0xff050705),juce::Colour(0xff20242a),juce::Colour(0xff101a2d),
-            juce::Colour(0xff102018),juce::Colour(0xff24162a)}};
-        const std::array<juce::Colour,6> accents{{
+            juce::Colour(0xff102018),juce::Colour(0xff24162a),juce::Colour(0xff2a111b),
+            juce::Colour(0xff101d32),juce::Colour(0xff202832),juce::Colour(0xff21180f),
+            juce::Colour(0xff292929)}};
+        const std::array<juce::Colour,12> accents{{
             juce::Colour(0xff39ff14),juce::Colour(0xff28a9ff),juce::Colour(0xffbd83ff),
-            juce::Colour(0xffffa52e),juce::Colour(0xffff4b55),juce::Colour(0xfff4fff2)}};
-        const int bg=juce::jlimit(1,5,appearanceBackground.getSelectedId());
-        const int ac=juce::jlimit(1,6,appearanceAccent.getSelectedId());
+            juce::Colour(0xffffa52e),juce::Colour(0xffff4b55),juce::Colour(0xfff4fff2),
+            juce::Colour(0xff00e5ff),juce::Colour(0xffff65b5),juce::Colour(0xffffdf3f),
+            juce::Colour(0xff35e0b5),juce::Colour(0xffff38d1),juce::Colour(0xffb7ff3c)}};
+        const int bg=juce::jlimit(1,10,appearanceBackground.getSelectedId());
+        const int ac=juce::jlimit(1,12,appearanceAccent.getSelectedId());
         ReadableLookAndFeel::setPalette(backgrounds[(size_t)(bg-1)],accents[(size_t)(ac-1)]);
         settings->setValue("appearanceBackground",bg);
         settings->setValue("appearanceAccent",ac);
@@ -2506,6 +2521,10 @@ public:
         }
         videoStatus.setColour(juce::Label::textColourId,ReadableLookAndFeel::neon());
         preloadStatusLabel.setColour(juce::Label::textColourId,ReadableLookAndFeel::white());
+        preloadProgressBar.setColour(juce::ProgressBar::backgroundColourId,ReadableLookAndFeel::panel());
+        preloadProgressBar.setColour(juce::ProgressBar::foregroundColourId,ReadableLookAndFeel::neon());
+        timeline.repaint();
+        pinnedWaveform.repaint();
         repaint();
         for(auto* c:getChildren())c->repaint();
     }
