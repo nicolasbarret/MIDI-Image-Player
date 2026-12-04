@@ -2466,7 +2466,7 @@ public:
         g.drawText("MIDI PLAYER 3.7",24,12,getWidth()-48,30,juce::Justification::centredLeft);
         g.setColour(ReadableLookAndFeel::white());
         g.setFont(ReadableLookAndFeel::uiFont(13.0f));
-        g.drawText("D\u00e9part Do3 | Les notes sont affich\u00e9es \u00e0 gauche de chaque piste. Teste un marqueur avant de le pr\u00e9charger.",24,42,getWidth()-48,22,juce::Justification::centredLeft);
+        g.drawText("D\u00e9part Do1 | Les notes sont affich\u00e9es \u00e0 gauche de chaque piste. Teste un marqueur avant de le pr\u00e9charger.",24,42,getWidth()-48,22,juce::Justification::centredLeft);
     }
     void setWaveformData(std::vector<float> p) { timeline.setWaveform(std::move(p)); pinnedWaveform.repaint(); }
     void updateEffectControlText() {
@@ -2560,7 +2560,7 @@ public:
         return keys.indexOfChar(ch);
     }
     void queuePcNote(int midiNote,bool on) {
-        const int index=midiNote-48;
+        const int index=midiNote-24;
         if(index<0||index>=MaxNotes)return;
         std::function<void()> notify;
         {
