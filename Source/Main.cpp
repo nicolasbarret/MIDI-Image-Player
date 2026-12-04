@@ -2476,7 +2476,7 @@ public:
         g.fillAll(ReadableLookAndFeel::background());
         g.setColour(ReadableLookAndFeel::neon());
         g.setFont(ReadableLookAndFeel::uiFont(22.0f, juce::Font::bold));
-        g.drawText("MIDI PLAYER 3.7",24,12,getWidth()-48,30,juce::Justification::centredLeft);
+        g.drawText("MIDI PLAYER 4.2",24,12,getWidth()-48,30,juce::Justification::centredLeft);
         g.setColour(ReadableLookAndFeel::white());
         g.setFont(ReadableLookAndFeel::uiFont(13.0f));
         g.drawText("D\u00e9part Do1 | Les notes sont affich\u00e9es \u00e0 gauche de chaque piste. Teste un marqueur avant de le pr\u00e9charger.",24,42,getWidth()-48,22,juce::Justification::centredLeft);
