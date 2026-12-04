@@ -65,6 +65,9 @@ public:
     juce::Font getLabelFont(juce::Label&) override {
         return ReadableLookAndFeel::uiFont(14.0f);
     }
+    juce::Font getPopupMenuFont() override {
+        return ReadableLookAndFeel::uiFont(14.0f);
+    }
     void drawButtonBackground(juce::Graphics& g, juce::Button& button,
                               const juce::Colour&, bool highlighted, bool down) override {
         auto bounds = button.getLocalBounds().toFloat().reduced(0.7f);
@@ -2043,7 +2046,7 @@ public:
 
 class OutputWindow final : public juce::DocumentWindow {
 public:
-    explicit OutputWindow(VideoOutputView& sharedView):DocumentWindow("MIDI Player 4.1 | Sortie OBS",juce::Colours::black,allButtons),view(sharedView){
+    explicit OutputWindow(VideoOutputView& sharedView):DocumentWindow("MIDI Player 4.2 | Sortie OBS",juce::Colours::black,allButtons),view(sharedView){
         setUsingNativeTitleBar(true);host=new VideoOutputHost();setContentOwned(host,true);setResizable(true,true);
         getConstrainer()->setFixedAspectRatio(16.0/9.0);setResizeLimits(480,270,1920,1080);centreWithSize(960,540);
     }
@@ -3290,13 +3293,13 @@ private:
 
 class MainWindow final : public juce::DocumentWindow {
 public:
-    MainWindow():DocumentWindow("MIDI Player 4.1",juce::Colour(0xff050705),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MainView(),true);setResizable(true,true);if(auto* display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())setBounds(display->userArea);else centreWithSize(1920,1080);}
+    MainWindow():DocumentWindow("MIDI Player 4.2",juce::Colour(0xff050705),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MainView(),true);setResizable(true,true);if(auto* display=juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())setBounds(display->userArea);else centreWithSize(1920,1080);}
     void closeButtonPressed() override {juce::JUCEApplication::getInstance()->systemRequestedQuit();}
 };
 class App final : public juce::JUCEApplication {
 public:
-    const juce::String getApplicationName() override{return "MIDI Player 4.1";}
-    const juce::String getApplicationVersion() override{return "4.1.0";}
+    const juce::String getApplicationName() override{return "MIDI Player 4.2";}
+    const juce::String getApplicationVersion() override{return "4.2.0";}
     bool moreThanOneInstanceAllowed() override{return false;}
     void initialise(const juce::String&) override {window=std::make_unique<MainWindow>();window->setVisible(true);window->toFront(true);}
     void shutdown() override {window.reset();}
