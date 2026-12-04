@@ -10,13 +10,22 @@
 #include <cstdint>
 #include <atomic>
 #include <limits>
+#include <map>
 
 namespace {
 class ReadableLookAndFeel final : public juce::LookAndFeel_V4 {
 public:
-    static juce::Colour background() { return juce::Colour(0xff050705); }
-    static juce::Colour panel() { return juce::Colour(0xff101610); }
-    static juce::Colour neon() { return juce::Colour(0xff39ff14); }
+    static juce::Colour background() { return backgroundStorage(); }
+    static juce::Colour panel() { return background().brighter(0.10f); }
+    static juce::Colour neon() { return accentStorage(); }
+    static void setPalette(juce::Colour bg, juce::Colour accent) {
+        backgroundStorage() = bg;
+        accentStorage() = accent;
+    }
+private:
+    static juce::Colour& backgroundStorage() { static juce::Colour c(0xff050705); return c; }
+    static juce::Colour& accentStorage() { static juce::Colour c(0xff39ff14); return c; }
+public:
     static juce::Colour white() { return juce::Colour(0xfff4fff2); }
     static juce::Font uiFont(float height, int style = juce::Font::plain) {
         return juce::Font(juce::FontOptions(juce::String("Segoe UI"), height, style));
@@ -2134,7 +2143,7 @@ public:
     void closeButtonPressed() override { setVisible(false); }
 };
 
-class MainView final : public juce::Component, private juce::Timer {
+class MainView final : public juce::Component, private juce::Timer, private juce::KeyListener {
 public:
     MainView():state(std::make_shared<VideoState>()),router(state),timeline(state),pinnedWaveform(timeline){
         juce::PropertiesFile::Options o;o.applicationName="MIDI Video Player";o.filenameSuffix="settings";o.folderName="MIDI Video Player";
@@ -2145,13 +2154,42 @@ public:
         state->octaveCount=juce::jlimit(1,MaxOctaves,settings->getIntValue("octaveCount",1));
         timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(pinnedWaveform); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
-        addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);addAndMakeVisible(effectsButton);
+        addKeyListener(this);
+        setWantsKeyboardFocus(true);
+        addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);addAndMakeVisible(effectsButton);addAndMakeVisible(appearanceBackground);addAndMakeVisible(appearanceAccent);addAndMakeVisible(pcKeyboardButton);addAndMakeVisible(pcOctaveChoice);
         addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
         saveProject.setButtonText("Enregistrer");saveProject.onClick=[this]{saveProjectAction();};
         saveAsProject.setButtonText("Enregistrer sous");saveAsProject.onClick=[this]{chooseProjectToSave();};
         effectsButton.setButtonText("Effects");
+        appearanceBackground.addItem("Fond : Noir",1);
+        appearanceBackground.addItem("Fond : Anthracite",2);
+        appearanceBackground.addItem("Fond : Bleu nuit",3);
+        appearanceBackground.addItem("Fond : Vert sombre",4);
+        appearanceBackground.addItem("Fond : Prune",5);
+        appearanceAccent.addItem("Traits : Vert",1);
+        appearanceAccent.addItem("Traits : Bleu",2);
+        appearanceAccent.addItem("Traits : Violet",3);
+        appearanceAccent.addItem("Traits : Orange",4);
+        appearanceAccent.addItem("Traits : Rouge",5);
+        appearanceAccent.addItem("Traits : Blanc",6);
+        appearanceBackground.setSelectedId(settings->getIntValue("appearanceBackground",1),juce::dontSendNotification);
+        appearanceAccent.setSelectedId(settings->getIntValue("appearanceAccent",1),juce::dontSendNotification);
+        appearanceBackground.onChange=[this]{applyAppearance();};
+        appearanceAccent.onChange=[this]{applyAppearance();};
+        pcKeyboardButton.setButtonText("Clavier PC : OFF");
+        pcKeyboardButton.setClickingTogglesState(true);
+        pcKeyboardButton.setTooltip("Active le clavier du PC comme clavier MIDI. AZERTY : Q Z S E D F T G Y H U J pour une octave chromatique. Plusieurs touches peuvent être tenues ensemble.");
+        pcKeyboardButton.onClick=[this]{
+            const bool enabled=pcKeyboardButton.getToggleState();
+            pcKeyboardButton.setButtonText(enabled?"Clavier PC : ON":"Clavier PC : OFF");
+            if(!enabled)releasePcKeys();
+            grabKeyboardFocus();
+        };
+        for(int octave=3;octave<=8;++octave)pcOctaveChoice.addItem("PC Do"+juce::String(octave),octave-2);
+        pcOctaveChoice.setSelectedId(settings->getIntValue("pcKeyboardOctave",1),juce::dontSendNotification);
+        pcOctaveChoice.onChange=[this]{settings->setValue("pcKeyboardOctave",pcOctaveChoice.getSelectedId());settings->saveIfNeeded();};
         effectsButton.onClick=[this]{
             if(!effectsWindow) effectsWindow=std::make_unique<EffectsWindow>(
                 reverbName,reverbAmountSlider,reverbSizeSlider,reverbStyleBox,reverbLearn,
@@ -2374,6 +2412,7 @@ public:
         refresh.setButtonText("Actualiser");refresh.onClick=[this]{refreshMidi();};inputBox.onChange=[this]{selectInput();};outputBox.onChange=[this]{selectOutput();};
         outputButton.setButtonText("Ouvrir la sortie vidéo OBS");outputButton.onClick=[this]{ensureOutputWindow();outputWindow->setVisible(true);outputWindow->toFront(true);};
         audioOutputButton.setButtonText("Configurer la sortie audio");audioOutputButton.onClick=[this]{ensureOutputWindow();outputWindow->configureAudio();};
+        applyAppearance();
         refreshMidi();ensureOutputWindow();resetMarkerHistory();setSize(1920,1080);
         auto recovery=recoveryProjectFile();
         bool restoredProject = false;
@@ -2394,13 +2433,13 @@ public:
         }
         startTimerHz(10);
     }
-    ~MainView() override {cancelPreload("Fermeture du logiciel.");riffWindow.reset();outputWindow.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
+    ~MainView() override {releasePcKeys();removeKeyListener(this);cancelPreload("Fermeture du logiciel.");riffWindow.reset();outputWindow.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
     void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colour(0xff050705));
-        g.setColour(juce::Colour(0xff39ff14));
+        g.fillAll(ReadableLookAndFeel::background());
+        g.setColour(ReadableLookAndFeel::neon());
         g.setFont(ReadableLookAndFeel::uiFont(22.0f, juce::Font::bold));
         g.drawText("MIDI PLAYER 3.7",24,12,getWidth()-48,30,juce::Justification::centredLeft);
-        g.setColour(juce::Colour(0xfff4fff2));
+        g.setColour(ReadableLookAndFeel::white());
         g.setFont(ReadableLookAndFeel::uiFont(13.0f));
         g.drawText("Départ Do3 | Les notes sont affichées à gauche de chaque piste. Teste un marqueur avant de le précharger.",24,42,getWidth()-48,22,juce::Justification::centredLeft);
     }
@@ -2421,6 +2460,103 @@ public:
         }
     }
 
+    void applyAppearance() {
+        const std::array<juce::Colour,5> backgrounds{{
+            juce::Colour(0xff050705),juce::Colour(0xff20242a),juce::Colour(0xff101a2d),
+            juce::Colour(0xff102018),juce::Colour(0xff24162a)}};
+        const std::array<juce::Colour,6> accents{{
+            juce::Colour(0xff39ff14),juce::Colour(0xff28a9ff),juce::Colour(0xffbd83ff),
+            juce::Colour(0xffffa52e),juce::Colour(0xffff4b55),juce::Colour(0xfff4fff2)}};
+        const int bg=juce::jlimit(1,5,appearanceBackground.getSelectedId());
+        const int ac=juce::jlimit(1,6,appearanceAccent.getSelectedId());
+        ReadableLookAndFeel::setPalette(backgrounds[(size_t)(bg-1)],accents[(size_t)(ac-1)]);
+        settings->setValue("appearanceBackground",bg);
+        settings->setValue("appearanceAccent",ac);
+        settings->saveIfNeeded();
+        readableLookAndFeel.setColour(juce::ResizableWindow::backgroundColourId,ReadableLookAndFeel::background());
+        readableLookAndFeel.setColour(juce::DocumentWindow::backgroundColourId,ReadableLookAndFeel::background());
+        readableLookAndFeel.setColour(juce::TextButton::buttonColourId,ReadableLookAndFeel::panel());
+        readableLookAndFeel.setColour(juce::TextButton::buttonOnColourId,ReadableLookAndFeel::neon().withAlpha(0.22f));
+        readableLookAndFeel.setColour(juce::ComboBox::backgroundColourId,ReadableLookAndFeel::panel());
+        readableLookAndFeel.setColour(juce::ComboBox::outlineColourId,ReadableLookAndFeel::neon().withAlpha(0.8f));
+        readableLookAndFeel.setColour(juce::ComboBox::arrowColourId,ReadableLookAndFeel::neon());
+        readableLookAndFeel.setColour(juce::PopupMenu::backgroundColourId,ReadableLookAndFeel::background());
+        readableLookAndFeel.setColour(juce::PopupMenu::highlightedBackgroundColourId,ReadableLookAndFeel::neon());
+        for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&riffButton,&effectsButton,&pcKeyboardButton,
+                     &openVideo,&play,&pause,&stop,&panicButton,&addMarker,&eraseMarker,&autoMarkerButton,
+                     &clearAllMarkersButton,&undoMarkersButton,&redoMarkersButton,&refresh,&outputButton,
+                     &audioOutputButton,&preloadClipButton,&preloadAllButton,&unloadAllButton}) {
+            b->setColour(juce::TextButton::buttonColourId,ReadableLookAndFeel::panel());
+            b->setColour(juce::TextButton::buttonOnColourId,ReadableLookAndFeel::neon().withAlpha(0.22f));
+            b->setColour(juce::TextButton::textColourOffId,ReadableLookAndFeel::white());
+            b->setColour(juce::TextButton::textColourOnId,ReadableLookAndFeel::neon());
+        }
+        for(auto* box:{&appearanceBackground,&appearanceAccent,&pcOctaveChoice,&noteChoice,&clipDurationChoice,
+                       &inputBox,&outputBox,&octaveChoice,&detectionSensitivity,&videoFadeDurationChoice,&audioFadeDurationChoice}) {
+            box->setColour(juce::ComboBox::backgroundColourId,ReadableLookAndFeel::panel());
+            box->setColour(juce::ComboBox::textColourId,ReadableLookAndFeel::white());
+            box->setColour(juce::ComboBox::outlineColourId,ReadableLookAndFeel::neon().withAlpha(0.8f));
+            box->setColour(juce::ComboBox::arrowColourId,ReadableLookAndFeel::neon());
+        }
+        videoStatus.setColour(juce::Label::textColourId,ReadableLookAndFeel::neon());
+        preloadStatusLabel.setColour(juce::Label::textColourId,ReadableLookAndFeel::white());
+        repaint();
+        for(auto* c:getChildren())c->repaint();
+    }
+    int pcKeySemitone(const juce::KeyPress& key) const {
+        const auto ch=juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
+        const juce::String keys="qzsedftgyhuj";
+        return keys.indexOfChar(ch);
+    }
+    void queuePcNote(int midiNote,bool on) {
+        const int index=midiNote-48;
+        if(index<0||index>=MaxNotes)return;
+        std::function<void()> notify;
+        {
+            const juce::ScopedLock sl(state->lock);
+            if(on) {
+                if(index>=state->octaveCount*PitchCount)return;
+                auto& markers=state->markers[(size_t)index];
+                if(markers.empty())return;
+                double chosen=markers.front(),best=std::abs(chosen-state->playhead);
+                for(double t:markers){const double d=std::abs(t-state->playhead);if(d<best){best=d;chosen=t;}}
+                state->playhead=chosen;
+                state->pendingTriggers.push_back(index);
+                while(state->pendingTriggers.size()>128)state->pendingTriggers.pop_front();
+            } else {
+                state->pendingNoteOffs.push_back(index);
+                while(state->pendingNoteOffs.size()>128)state->pendingNoteOffs.pop_front();
+            }
+            notify=state->dispatchPlayback;
+        }
+        if(notify)notify();
+    }
+    bool keyPressed(const juce::KeyPress& key,juce::Component*) override {
+        if(!pcKeyboardButton.getToggleState())return false;
+        if(dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent())!=nullptr)return false;
+        const int semitone=pcKeySemitone(key);
+        if(semitone<0||semitone>=12)return false;
+        const int octave=juce::jlimit(0,5,pcOctaveChoice.getSelectedId()-1);
+        const int midiNote=48+octave*12+semitone;
+        const int keyCode=key.getKeyCode();
+        if(pcHeldKeys.find(keyCode)==pcHeldKeys.end()) {
+            pcHeldKeys[keyCode]=midiNote;
+            queuePcNote(midiNote,true);
+        }
+        return true;
+    }
+    void keyStateChanged(bool,juce::Component*) override {
+        for(auto it=pcHeldKeys.begin();it!=pcHeldKeys.end();) {
+            if(!juce::KeyPress::isKeyCurrentlyDown(it->first)) {
+                queuePcNote(it->second,false);
+                it=pcHeldKeys.erase(it);
+            } else ++it;
+        }
+    }
+    void releasePcKeys() {
+        for(const auto& item:pcHeldKeys)queuePcNote(item.second,false);
+        pcHeldKeys.clear();
+    }
     void changeOctaveCount(int count) {
         count=juce::jlimit(1,MaxOctaves,count);
         { const juce::ScopedLock sl(state->lock); state->octaveCount=count; }
@@ -2443,7 +2579,7 @@ public:
         openProject.setBounds(projectBar.removeFromLeft(130));projectBar.removeFromLeft(7);
         saveProject.setBounds(projectBar.removeFromLeft(115));projectBar.removeFromLeft(7);
         saveAsProject.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(8);
-        riffButton.setBounds(projectBar.removeFromLeft(180));projectBar.removeFromLeft(8);effectsButton.setBounds(projectBar.removeFromLeft(90));
+        riffButton.setBounds(projectBar.removeFromLeft(180));projectBar.removeFromLeft(8);effectsButton.setBounds(projectBar.removeFromLeft(90));projectBar.removeFromLeft(8);appearanceBackground.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(5);appearanceAccent.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(5);pcKeyboardButton.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(5);pcOctaveChoice.setBounds(projectBar.removeFromLeft(90));
         a.removeFromTop(8);
         auto top=a.removeFromTop(260);
         auto fxArea=top.removeFromRight(760).reduced(8);
@@ -3036,6 +3172,9 @@ private:
     bool batchPreloadActive = false;
     juce::String lastPreloadMessage;
     ReadableLookAndFeel readableLookAndFeel;
+    juce::ComboBox appearanceBackground,appearanceAccent,pcOctaveChoice;
+    juce::ToggleButton pcKeyboardButton;
+    std::map<int,int> pcHeldKeys;
     juce::TextButton newProject,openProject,saveProject,saveAsProject,riffButton,effectsButton;
     std::unique_ptr<RiffSequencerWindow> riffWindow;
     std::array<juce::Label,EffectCount> effectNameLabels;
