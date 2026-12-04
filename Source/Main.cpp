@@ -196,10 +196,10 @@ private:
             }
             if(dispatch) notify=state->dispatchPlayback;
         }
-        // Queue the visual trigger before forwarding MIDI to loopMIDI/FL Studio.
-        // A slow downstream MIDI port must not delay the video request.
+        // MIDI Player is a video-trigger player, not a MIDI sound generator.
+        // Incoming notes and CCs are used only for clip triggers and effect control.
+        // Never forward MIDI to a synthesizer or external instrument.
         if(notify) notify();
-        if(output) output->sendMessageNow(m);
     }
     std::shared_ptr<VideoState> state;
     std::unique_ptr<juce::MidiInput> input;
