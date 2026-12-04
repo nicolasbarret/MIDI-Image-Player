@@ -2034,35 +2034,48 @@ public:
     }
 };
 
+class VideoOutputHost final : public juce::Component {
+public:
+    void attach(VideoOutputView* view) { if (view) { addAndMakeVisible(*view); resized(); } }
+    void detach(VideoOutputView* view) { if (view && view->getParentComponent()==this) removeChildComponent(view); }
+    void resized() override { if (getNumChildComponents()>0) getChildComponent(0)->setBounds(getLocalBounds()); }
+};
+
 class OutputWindow final : public juce::DocumentWindow {
 public:
-    explicit OutputWindow(std::shared_ptr<VideoState> s):DocumentWindow("MIDI Player 4.1 | Sortie OBS",juce::Colours::black,allButtons){
-        setUsingNativeTitleBar(true);setContentOwned(new VideoOutputView(std::move(s)),true);setResizable(true,true);
+    explicit OutputWindow(VideoOutputView& sharedView):DocumentWindow("MIDI Player 4.1 | Sortie OBS",juce::Colours::black,allButtons),view(sharedView){
+        setUsingNativeTitleBar(true);setContentNonOwned(&host,true);setResizable(true,true);
         getConstrainer()->setFixedAspectRatio(16.0/9.0);setResizeLimits(480,270,1920,1080);centreWithSize(960,540);
     }
-    void closeButtonPressed() override {setVisible(false);}
-    juce::String playVideo() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->play(); return "Fen\u00eatre de sortie vid\u00e9o indisponible."; }
-    void pauseVideo() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->pause(); }
-    void stopVideo() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->stop(); }
-    void panic() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->panic(); }
-    bool isVideoPlaying() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->isPlaying(); return false; }
-    void seekVideo(double seconds) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->seek(seconds); }
-    double videoPosition() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->position(); return 0.0; }
-    double videoDuration() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->duration(); return 0.0; }
-    juce::String videoDiagnostic() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->diagnostic(); return "Sortie OBS non ouverte"; }
-    void configureAudio() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->configureAudio(); }
-    juce::StringArray availableAudioOutputs() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->availableAudioOutputs(); return {}; }
-    juce::String currentAudioOutput() const { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->currentAudioOutput(); return {}; }
-    juce::String selectAudioOutput(const juce::String& name) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->selectAudioOutput(name); return "Fen\u00eatre audio indisponible."; }
-    void setOutputMuted(bool muted) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->setOutputMuted(muted); }
-    bool setTimelineAudioFile(const juce::File& file) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) return v->setTimelineAudioFile(file); return false; }
-    void previewTimelineAudio(double seconds) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->previewTimelineAudio(seconds); }
-    void stopTimelineAudio() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->stopTimelineAudio(); }
-
-    void setPreviewDuration(double seconds){if(auto* v=dynamic_cast<VideoOutputView*>(getContentComponent()))v->setPreviewDuration(seconds);}
-     void setPreparedClip(int noteIndex, PreparedClip clip, double seconds) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->setPreparedClip(noteIndex, std::move(clip), seconds); }
-    void clearPreparedClip(int noteIndex) { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->clearPreparedClip(noteIndex); }
-    void clearPreparedClips() { if (auto* v = dynamic_cast<VideoOutputView*>(getContentComponent())) v->clearPreparedClips(); }
+    void closeButtonPressed() override {setVisible(false);if(onClose)onClose();}
+    void setCloseCallback(std::function<void()> callback){onClose=std::move(callback);}
+    void attachVideo(){host.attach(&view);}
+    void detachVideo(){host.detach(&view);}
+    juce::String playVideo() { return view.play(); }
+    void pauseVideo() { view.pause(); }
+    void stopVideo() { view.stop(); }
+    void panic() { view.panic(); }
+    bool isVideoPlaying() const { return view.isPlaying(); }
+    void seekVideo(double seconds) { view.seek(seconds); }
+    double videoPosition() const { return view.position(); }
+    double videoDuration() const { return view.duration(); }
+    juce::String videoDiagnostic() const { return view.diagnostic(); }
+    void configureAudio() { view.configureAudio(); }
+    juce::StringArray availableAudioOutputs() const { return view.availableAudioOutputs(); }
+    juce::String currentAudioOutput() const { return view.currentAudioOutput(); }
+    juce::String selectAudioOutput(const juce::String& name) { return view.selectAudioOutput(name); }
+    void setOutputMuted(bool muted) { view.setOutputMuted(muted); }
+    bool setTimelineAudioFile(const juce::File& file) { return view.setTimelineAudioFile(file); }
+    void previewTimelineAudio(double seconds) { view.previewTimelineAudio(seconds); }
+    void stopTimelineAudio() { view.stopTimelineAudio(); }
+    void setPreviewDuration(double seconds){view.setPreviewDuration(seconds);}
+    void setPreparedClip(int noteIndex, PreparedClip clip, double seconds) { view.setPreparedClip(noteIndex, std::move(clip), seconds); }
+    void clearPreparedClip(int noteIndex) { view.clearPreparedClip(noteIndex); }
+    void clearPreparedClips() { view.clearPreparedClips(); }
+private:
+    VideoOutputView& view;
+    VideoOutputHost host;
+    std::function<void()> onClose;
 };
 
 class EffectsPanel final : public juce::Component
@@ -2150,14 +2163,14 @@ public:
 
 class MainView final : public juce::Component, private juce::Timer, private juce::KeyListener {
 public:
-    MainView():state(std::make_shared<VideoState>()),router(state),timeline(state),pinnedWaveform(timeline){
+    MainView():state(std::make_shared<VideoState>()),router(state),timeline(state),pinnedWaveform(timeline),videoView(std::make_unique<VideoOutputView>(state)){
         juce::PropertiesFile::Options o;o.applicationName="MIDI Video Player";o.filenameSuffix="settings";o.folderName="MIDI Video Player";
         settings=std::make_unique<juce::PropertiesFile>(o);
         auto path=settings->getValue("video");
         clipDuration = juce::jlimit(0.2, 8.0, settings->getDoubleValue("clipDuration", 2.0));
         for(int i=0;i<MaxNotes;++i){auto key="markers"+juce::String(i);state->markers[(size_t)i]=parseMarkers(settings->getValue(key));}
         state->octaveCount=juce::jlimit(1,MaxOctaves,settings->getIntValue("octaveCount",1));
-        timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(pinnedWaveform); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vid\u00e9o charg\u00e9e",juce::dontSendNotification);
+        timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(pinnedWaveform); addAndMakeVisible(timelineViewport); addAndMakeVisible(*videoView); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vid\u00e9o charg\u00e9e",juce::dontSendNotification);
         ReadableLookAndFeel::selectedFontName()=settings->getValue("uiFont","Tahoma");
         setLookAndFeel(&readableLookAndFeel);
         addKeyListener(this);
@@ -2165,7 +2178,7 @@ public:
         addAndMakeVisible(fileMenuButton);addAndMakeVisible(effectsMenuButton);addAndMakeVisible(settingsMenuButton);addAndMakeVisible(volumeLabel);addAndMakeVisible(volumeSlider);
          addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);addAndMakeVisible(effectsButton);addAndMakeVisible(appearanceBackground);addAndMakeVisible(appearanceAccent);addAndMakeVisible(pcKeyboardButton);addAndMakeVisible(pcOctaveChoice);
          newProject.setVisible(false);openProject.setVisible(false);saveProject.setVisible(false);saveAsProject.setVisible(false);riffButton.setVisible(false);effectsButton.setVisible(false);appearanceBackground.setVisible(false);appearanceAccent.setVisible(false);pcKeyboardButton.setVisible(false);pcOctaveChoice.setVisible(false);
-        addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
+        addAndMakeVisible(videoModeButton);videoModeButton.setButtonText("Détacher la vidéo");videoModeButton.onClick=[this]{toggleVideoMode();};addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         fileMenuButton.setButtonText("Fichier");effectsMenuButton.setButtonText("Effets");settingsMenuButton.setButtonText("Param\u00e8tres");
          auto showPopup=[this](juce::TextButton& anchor,juce::PopupMenu menu,std::function<void(int)> callback){menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),[callback](int result){if(callback)callback(result);});};
          fileMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,"Nouveau projet");menu.addItem(2,"Ouvrir un projet...");menu.addSeparator();menu.addItem(3,"Enregistrer");menu.addItem(4,"Enregistrer sous...");showPopup(fileMenuButton,std::move(menu),[this](int id){if(id==1)newProjectAction();else if(id==2)chooseProjectToOpen();else if(id==3)saveProjectAction();else if(id==4)chooseProjectToSave();});};
@@ -2458,7 +2471,7 @@ public:
         }
         startTimerHz(10);
     }
-    ~MainView() override {releasePcKeys();removeKeyListener(this);cancelPreload("Fermeture du logiciel.");riffWindow.reset();outputWindow.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
+    ~MainView() override {releasePcKeys();removeKeyListener(this);cancelPreload("Fermeture du logiciel.");riffWindow.reset();if(outputWindow)outputWindow->detachVideo();outputWindow.reset();videoView.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
     void paint(juce::Graphics& g) override {
         g.fillAll(ReadableLookAndFeel::background());
         g.setColour(ReadableLookAndFeel::neon());
@@ -2632,20 +2645,31 @@ public:
         settingsMenuButton.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(22);
         volumeLabel.setBounds(projectBar.removeFromLeft(58));volumeSlider.setBounds(projectBar.removeFromLeft(210));
         a.removeFromTop(8);
-        auto top=a.removeFromTop(260);
+        auto top=a.removeFromTop(390);
         auto fxArea=top.removeFromRight(760).reduced(8);
-        auto left=top.removeFromLeft(250);videoStatus.setBounds(left.removeFromTop(44));localMuteButton.setBounds(left.removeFromTop(30));videoReleaseButton.setBounds(left.removeFromTop(30));videoFadeDurationChoice.setBounds(left.removeFromTop(30));audioReleaseButton.setBounds(left.removeFromTop(30));audioFadeDurationChoice.setBounds(left.removeFromTop(30));auto controls=top.reduced(12,0);
+        auto previewArea=top.removeFromLeft(570).reduced(4);
+        const int previewHeight=juce::jmin(300,previewArea.getHeight()-66);
+        videoView->setBounds(previewArea.removeFromTop(previewHeight));
+        auto videoSettings=previewArea.removeFromTop(58);
+        videoStatus.setBounds(videoSettings.removeFromLeft(160));
+        localMuteButton.setBounds(videoSettings.removeFromLeft(115).reduced(2,0));
+        videoReleaseButton.setBounds(videoSettings.removeFromLeft(115).reduced(2,0));
+        videoFadeDurationChoice.setBounds(videoSettings.removeFromLeft(70).reduced(2,0));
+        audioReleaseButton.setBounds(videoSettings.removeFromLeft(115).reduced(2,0));
+        audioFadeDurationChoice.setBounds(videoSettings.removeFromLeft(70).reduced(2,0));
+        videoModeButton.setBounds(previewArea.removeFromTop(30).withWidth(190));
+        auto controls=top.reduced(10,0);
         openVideo.setBounds(controls.removeFromTop(34));controls.removeFromTop(5);
-         auto transport=controls.removeFromTop(32);
-         const int transportWidth=transport.getWidth()/4;
-         play.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
-         pause.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
-         stop.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
-         panicButton.setBounds(transport.reduced(2,0));
-         controls.removeFromTop(5);
+        auto transport=controls.removeFromTop(32);
+        const int transportWidth=transport.getWidth()/4;
+        play.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
+        pause.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
+        stop.setBounds(transport.removeFromLeft(transportWidth).reduced(2,0));
+        panicButton.setBounds(transport.reduced(2,0));
+        controls.removeFromTop(5);
         inputLabel.setBounds(controls.removeFromTop(20));inputBox.setBounds(controls.removeFromTop(28));controls.removeFromTop(5);
         outputLabel.setBounds(controls.removeFromTop(20));outputBox.setBounds(controls.removeFromTop(28));refresh.setBounds(controls.removeFromTop(30));audioOutputButton.setBounds(controls.removeFromTop(44));
-        fxArea.removeFromBottom(38); // Effects window is opened from the project toolbar.
+        fxArea.removeFromBottom(38);
         for(int i=0;i<EffectCount;++i) {
             const int col=i%3, row=i/3;
             auto cell=fxArea.withX(fxArea.getX()+col*(fxArea.getWidth()/3))
@@ -3044,7 +3068,10 @@ private:
         lastPreloadMessage={};
     }
 
-    void ensureOutputWindow(){if(!outputWindow){outputWindow=std::make_unique<OutputWindow>(state);outputWindow->setPreviewDuration(clipDuration);}}
+    void ensureOutputWindow(){if(!outputWindow){outputWindow=std::make_unique<OutputWindow>(*videoView);outputWindow->setPreviewDuration(clipDuration);outputWindow->setCloseCallback([this]{embedVideo();});}}
+    void detachVideo(){ensureOutputWindow();removeChildComponent(videoView.get());outputWindow->attachVideo();outputWindow->setVisible(true);outputWindow->toFront(true);videoModeButton.setButtonText("Intégrer la vidéo");resized();}
+    void embedVideo(){if(outputWindow)outputWindow->detachVideo();addAndMakeVisible(*videoView);videoModeButton.setButtonText("Détacher la vidéo");resized();}
+    void toggleVideoMode(){if(videoView->getParentComponent()==this)detachVideo();else embedVideo();}
     juce::File recoveryProjectFile() const {
         auto dir=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("MIDI Video Player");
         dir.createDirectory();return dir.getChildFile("Recovery.mvproj");
@@ -3227,7 +3254,7 @@ private:
         auto si=settings->getValue("input"),so=settings->getValue("output");for(int i=0;i<ins.size();++i)if(ins.getReference(i).identifier==si)inputBox.setSelectedId(i+2,juce::dontSendNotification);for(int i=0;i<outs.size();++i)if(outs.getReference(i).identifier==so)outputBox.setSelectedId(i+2,juce::dontSendNotification);if(si.isNotEmpty())router.openInput(si);if(so.isNotEmpty())router.openOutput(so);}
     void selectInput(){int i=inputBox.getSelectedId()-2;if(i>=0&&i<ins.size()){auto d=ins.getReference(i);router.openInput(d.identifier);settings->setValue("input",d.identifier);settings->saveIfNeeded();}}
     void selectOutput(){int i=outputBox.getSelectedId()-2;if(i>=0&&i<outs.size()){auto d=outs.getReference(i);router.openOutput(d.identifier);settings->setValue("output",d.identifier);settings->saveIfNeeded();}}
-    std::shared_ptr<VideoState> state;MidiRouter router;MarkerTimeline timeline;PinnedWaveform pinnedWaveform;juce::Viewport timelineViewport;juce::ThreadPool waveformJobs{1};juce::ThreadPool clipJobs{1};
+    std::shared_ptr<VideoState> state;MidiRouter router;MarkerTimeline timeline;PinnedWaveform pinnedWaveform;std::unique_ptr<VideoOutputView> videoView;juce::Viewport timelineViewport;juce::ThreadPool waveformJobs{1};juce::ThreadPool clipJobs{1};
     std::shared_ptr<ClipPreloadFeedback> preloadFeedback = std::make_shared<ClipPreloadFeedback>();
     double clipDuration = 2.0;
     double preloadProgressValue = 0.0;
@@ -3256,7 +3283,7 @@ private:
     juce::ToggleButton reverbEnabledButton,delayEnabledButton,chorusEnabledButton,flangerEnabledButton;
     juce::ComboBox reverbStyleBox,bpmBox,divisionBox;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
-    juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,clearAllMarkersButton,undoMarkersButton,redoMarkersButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,unloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;std::unique_ptr<EffectsWindow> effectsWindow;
+    juce::TextButton videoModeButton,openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,clearAllMarkersButton,undoMarkersButton,redoMarkersButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,unloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;std::unique_ptr<EffectsWindow> effectsWindow;
 };
 
 class MainWindow final : public juce::DocumentWindow {
