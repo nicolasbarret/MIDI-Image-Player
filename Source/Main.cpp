@@ -411,6 +411,7 @@ private:
           if(dragIndex>=0&&dragIndex<(int)v.size()) { v[(size_t)dragIndex]=juce::jlimit(0.0,duration,t); selectedMarkerTime=v[(size_t)dragIndex]; } }
         if(seeked) seeked(juce::jlimit(0.0,duration,t));
         repaint();
+        if(viewChanged)viewChanged();
     }
     std::shared_ptr<VideoState> state;double duration=60.0,zoom=1.0,viewStart=0.0;bool dragging=false,eraseMode=false;int dragRow=-1,dragIndex=-1;std::vector<float> waveform;double selectedMarkerTime=-1.0;
 };
