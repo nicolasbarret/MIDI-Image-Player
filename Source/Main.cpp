@@ -28,7 +28,7 @@ private:
 public:
     static juce::Colour white() { return juce::Colour(0xfff4fff2); }
     static juce::Font uiFont(float height, int style = juce::Font::plain) {
-        return juce::Font(juce::FontOptions(juce::String("Arial"), height, style));
+        return juce::Font(juce::FontOptions(juce::String("Tahoma"), height, style));
     }
 
     ReadableLookAndFeel() {
@@ -109,6 +109,7 @@ struct VideoState {
     std::atomic<float> reverbAmount{0.0f}, stutterAmount{0.0f}, reverbSize{0.5f};
     std::atomic<bool> reverbEnabled{false}, delayEnabled{false}, chorusEnabled{false}, flangerEnabled{false};
     std::atomic<float> delayAmount{0.0f}, chorusAmount{0.0f}, flangerAmount{0.0f};
+    std::atomic<float> masterVolume{1.0f};
     std::atomic<int> reverbStyle{0};
     std::atomic<float> bpm{120.0f};
     std::atomic<int> beatDivision{4};
@@ -1471,6 +1472,7 @@ public:
   if(!input){info.clearActiveBufferRegion();return;}
   input->getNextAudioBlock(info);auto* b=info.buffer;
   if(!b||info.numSamples<=0||b->getNumChannels()==0)return;
+  const float master=juce::jlimit(0.0f,2.0f,state->masterVolume.load());
   const float reverbWet=juce::jlimit(0.0f,1.0f,state->reverbAmount.load());
   const float size=juce::jlimit(0.0f,1.0f,state->reverbSize.load());
   const float amount=juce::jlimit(0.0f,1.0f,state->stutterAmount.load());
@@ -1535,6 +1537,7 @@ public:
    reverb.setParameters(p);
    reverb.processStereo(b->getWritePointer(0,info.startSample),b->getWritePointer(1,info.startSample),info.numSamples);
   }
+  if(master!=1.0f) b->applyGain(info.startSample,info.numSamples,master);
  }
 private:
  std::shared_ptr<VideoState> state;juce::AudioSource* input=nullptr;juce::Reverb reverb;
@@ -2157,9 +2160,17 @@ public:
         setLookAndFeel(&readableLookAndFeel);
         addKeyListener(this);
         setWantsKeyboardFocus(true);
-        addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);addAndMakeVisible(effectsButton);addAndMakeVisible(appearanceBackground);addAndMakeVisible(appearanceAccent);addAndMakeVisible(pcKeyboardButton);addAndMakeVisible(pcOctaveChoice);
+        addAndMakeVisible(fileMenuButton);addAndMakeVisible(effectsMenuButton);addAndMakeVisible(settingsMenuButton);addAndMakeVisible(volumeLabel);addAndMakeVisible(volumeSlider);
+         addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);addAndMakeVisible(effectsButton);addAndMakeVisible(appearanceBackground);addAndMakeVisible(appearanceAccent);addAndMakeVisible(pcKeyboardButton);addAndMakeVisible(pcOctaveChoice);
+         newProject.setVisible(false);openProject.setVisible(false);saveProject.setVisible(false);saveAsProject.setVisible(false);riffButton.setVisible(false);effectsButton.setVisible(false);appearanceBackground.setVisible(false);appearanceAccent.setVisible(false);pcKeyboardButton.setVisible(false);pcOctaveChoice.setVisible(false);
         addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
-        newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
+        fileMenuButton.setButtonText("Fichier");effectsMenuButton.setButtonText("Effets");settingsMenuButton.setButtonText("Paramètres");
+         auto showPopup=[this](juce::TextButton& anchor,juce::PopupMenu menu,std::function<void(int)> callback){menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),[callback](int result){if(callback)callback(result);});};
+         fileMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,"Nouveau projet");menu.addItem(2,"Ouvrir un projet...");menu.addSeparator();menu.addItem(3,"Enregistrer");menu.addItem(4,"Enregistrer sous...");showPopup(fileMenuButton,std::move(menu),[this](int id){if(id==1)newProjectAction();else if(id==2)chooseProjectToOpen();else if(id==3)saveProjectAction();else if(id==4)chooseProjectToSave();});};
+         effectsMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,"Séquenceur de riffs");menu.addItem(2,"Effets audio et vidéo");showPopup(effectsMenuButton,std::move(menu),[this](int id){if(id==1){if(!riffWindow)riffWindow=std::make_unique<RiffSequencerWindow>(state,[this]{markProjectDirty();});riffWindow->syncControls();riffWindow->setVisible(true);riffWindow->toFront(true);}else if(id==2){if(!effectsWindow)effectsWindow=std::make_unique<EffectsWindow>(reverbName,reverbAmountSlider,reverbSizeSlider,reverbStyleBox,reverbLearn,stutterName,stutterAmountSlider,stutterLearn,bpmBox,divisionBox,reverbEnabledButton,delayEnabledButton,delayAmountSlider,chorusEnabledButton,chorusAmountSlider,flangerEnabledButton,flangerAmountSlider);effectsWindow->setVisible(true);effectsWindow->toFront(true);}});};
+         settingsMenuButton.onClick=[this,showPopup]{juce::PopupMenu backgrounds,accents,menu;const char* bgNames[]={"Noir","Anthracite","Bleu nuit","Vert sombre","Prune","Bordeaux","Marine","Ardoise","Brun profond","Gris graphite"};const char* acNames[]={"Vert","Bleu","Violet","Orange","Rouge","Blanc","Cyan","Rose","Jaune","Turquoise","Magenta","Vert citron"};for(int i=0;i<10;++i)backgrounds.addItem(100+i,bgNames[i],true,appearanceBackground.getSelectedId()==i+1);for(int i=0;i<12;++i)accents.addItem(200+i,acNames[i],true,appearanceAccent.getSelectedId()==i+1);menu.addSubMenu("Couleur du fond",backgrounds);menu.addSubMenu("Couleur des traits",accents);menu.addSeparator();menu.addItem(300,"Clavier PC activé",true,pcKeyboardButton.getToggleState());showPopup(settingsMenuButton,std::move(menu),[this](int id){if(id>=100&&id<110)appearanceBackground.setSelectedId(id-99);else if(id>=200&&id<212)appearanceAccent.setSelectedId(id-199);else if(id==300)pcKeyboardButton.setToggleState(!pcKeyboardButton.getToggleState(),juce::sendNotification);});};
+         volumeLabel.setText("Volume",juce::dontSendNotification);volumeSlider.setRange(0.0,200.0,1.0);volumeSlider.setTextBoxStyle(juce::Slider::TextBoxRight,false,54,22);volumeSlider.setValue(settings->getDoubleValue("masterVolume",100.0),juce::dontSendNotification);state->masterVolume.store((float)(volumeSlider.getValue()/100.0));volumeSlider.onValueChange=[this]{state->masterVolume.store((float)(volumeSlider.getValue()/100.0));settings->setValue("masterVolume",volumeSlider.getValue());settings->saveIfNeeded();};
+         newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
         saveProject.setButtonText("Enregistrer");saveProject.onClick=[this]{saveProjectAction();};
         saveAsProject.setButtonText("Enregistrer sous");saveAsProject.onClick=[this]{chooseProjectToSave();};
@@ -2602,11 +2613,10 @@ public:
     void resized() override {
         auto a=getLocalBounds().reduced(22);a.removeFromTop(72);
         auto projectBar=a.removeFromTop(38);
-        newProject.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(7);
-        openProject.setBounds(projectBar.removeFromLeft(130));projectBar.removeFromLeft(7);
-        saveProject.setBounds(projectBar.removeFromLeft(115));projectBar.removeFromLeft(7);
-        saveAsProject.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(8);
-        riffButton.setBounds(projectBar.removeFromLeft(180));projectBar.removeFromLeft(8);effectsButton.setBounds(projectBar.removeFromLeft(90));projectBar.removeFromLeft(8);appearanceBackground.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(5);appearanceAccent.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(5);pcKeyboardButton.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(5);pcOctaveChoice.setBounds(projectBar.removeFromLeft(90));
+        fileMenuButton.setBounds(projectBar.removeFromLeft(112));projectBar.removeFromLeft(8);
+        effectsMenuButton.setBounds(projectBar.removeFromLeft(112));projectBar.removeFromLeft(8);
+        settingsMenuButton.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(22);
+        volumeLabel.setBounds(projectBar.removeFromLeft(58));volumeSlider.setBounds(projectBar.removeFromLeft(210));
         a.removeFromTop(8);
         auto top=a.removeFromTop(260);
         auto fxArea=top.removeFromRight(760).reduced(8);
@@ -2630,9 +2640,26 @@ public:
             effectNameLabels[(size_t)i].setBounds(cell.removeFromTop(18));
             effectLearnButtons[(size_t)i].setBounds(cell.removeFromTop(22));
         }
-        a.removeFromTop(8);auto timelineHead=a.removeFromTop(32);addMarker.setBounds(timelineHead.removeFromLeft(220));timelineHead.removeFromLeft(8);eraseMarker.setBounds(timelineHead.removeFromLeft(160));timelineHead.removeFromLeft(8);autoMarkerButton.setBounds(timelineHead.removeFromLeft(170));timelineHead.removeFromLeft(6);detectionMode.setBounds(timelineHead.removeFromLeft(150));timelineHead.removeFromLeft(6);detectionSensitivity.setBounds(timelineHead.removeFromLeft(105));timelineHead.removeFromLeft(8);noteChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);octaveChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);clipDurationChoice.setBounds(timelineHead.removeFromLeft(95));timelineHead.removeFromLeft(8);preloadClipButton.setBounds(timelineHead.removeFromLeft(190));timelineHead.removeFromLeft(6);preloadAllButton.setBounds(timelineHead.removeFromLeft(175));timelineHead.removeFromLeft(6);unloadAllButton.setBounds(timelineHead.removeFromLeft(175));
-         a.removeFromTop(5);auto markerTools=a.removeFromTop(28);clearAllMarkersButton.setBounds(markerTools.removeFromLeft(190));markerTools.removeFromLeft(8);undoMarkersButton.setBounds(markerTools.removeFromLeft(110));markerTools.removeFromLeft(6);redoMarkersButton.setBounds(markerTools.removeFromLeft(110));
-        a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);preloadProgressBar.setBounds(preloadRow.removeFromLeft(250));preloadRow.removeFromLeft(10);preloadStatusLabel.setBounds(preloadRow);
+        a.removeFromTop(8);auto timelineHead=a.removeFromTop(32);
+        addMarker.setBounds(timelineHead.removeFromLeft(205));timelineHead.removeFromLeft(8);
+        eraseMarker.setBounds(timelineHead.removeFromLeft(150));timelineHead.removeFromLeft(8);
+        autoMarkerButton.setBounds(timelineHead.removeFromLeft(165));timelineHead.removeFromLeft(8);
+        detectionMode.setBounds(timelineHead.removeFromLeft(145));timelineHead.removeFromLeft(8);
+        detectionSensitivity.setBounds(timelineHead.removeFromLeft(90));
+        a.removeFromTop(5);auto noteRow=a.removeFromTop(32);
+        noteChoice.setBounds(noteRow.removeFromLeft(115));noteRow.removeFromLeft(12);
+        octaveChoice.setBounds(noteRow.removeFromLeft(115));noteRow.removeFromLeft(12);
+        clipDurationChoice.setBounds(noteRow.removeFromLeft(120));
+        a.removeFromTop(5);auto preloadButtons=a.removeFromTop(32);
+        preloadClipButton.setBounds(preloadButtons.removeFromLeft(205));preloadButtons.removeFromLeft(8);
+        preloadAllButton.setBounds(preloadButtons.removeFromLeft(185));preloadButtons.removeFromLeft(8);
+        unloadAllButton.setBounds(preloadButtons.removeFromLeft(185));
+        a.removeFromTop(5);auto markerTools=a.removeFromTop(28);
+        clearAllMarkersButton.setBounds(markerTools.removeFromLeft(190));markerTools.removeFromLeft(8);
+        undoMarkersButton.setBounds(markerTools.removeFromLeft(110));markerTools.removeFromLeft(6);
+        redoMarkersButton.setBounds(markerTools.removeFromLeft(110));
+        a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);
+        preloadProgressBar.setBounds(preloadRow.removeFromLeft(250));preloadRow.removeFromLeft(10);preloadStatusLabel.setBounds(preloadRow);
         a.removeFromTop(5);pinnedWaveform.setBounds(a.removeFromTop(76));a.removeFromTop(4);timelineViewport.setBounds(a.removeFromTop(juce::jmax(180,a.getHeight()-48)));timeline.setSize(timelineViewport.getWidth(),timeline.requiredHeight());a.removeFromTop(8);
         outputButton.setBounds(a.removeFromTop(38).withWidth(250));
     }
@@ -3204,6 +3231,9 @@ private:
     std::map<int,int> pcHeldKeys;
     juce::TextButton newProject,openProject,saveProject,saveAsProject,riffButton,effectsButton;
     std::unique_ptr<RiffSequencerWindow> riffWindow;
+     juce::TextButton fileMenuButton,effectsMenuButton,settingsMenuButton;
+     juce::Label volumeLabel;
+     juce::Slider volumeSlider;
     std::array<juce::Label,EffectCount> effectNameLabels;
     std::array<MidiLearnButton,EffectCount> effectLearnButtons;
     juce::Label reverbName,stutterName;
