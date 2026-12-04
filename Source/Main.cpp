@@ -19,7 +19,7 @@ public:
     static juce::Colour neon() { return juce::Colour(0xff39ff14); }
     static juce::Colour white() { return juce::Colour(0xfff4fff2); }
     static juce::Font uiFont(float height, int style = juce::Font::plain) {
-        return juce::Font(juce::FontOptions(juce::String("Bahnschrift"), height, style));
+        return juce::Font(juce::FontOptions(juce::String("Segoe UI"), height, style));
     }
 
     ReadableLookAndFeel() {
@@ -1985,7 +1985,7 @@ public:
         clipDuration = juce::jlimit(0.2, 8.0, settings->getDoubleValue("clipDuration", 2.0));
         for(int i=0;i<MaxNotes;++i){auto key="markers"+juce::String(i);state->markers[(size_t)i]=parseMarkers(settings->getValue(key));}
         state->octaveCount=juce::jlimit(1,MaxOctaves,settings->getIntValue("octaveCount",1));
-        timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
+        timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(pinnedWaveform); addAndMakeVisible(timelineViewport); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText("Aucune vidéo chargée",juce::dontSendNotification);
         setLookAndFeel(&readableLookAndFeel);
         addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);
         addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
@@ -2276,7 +2276,7 @@ public:
         a.removeFromTop(8);auto timelineHead=a.removeFromTop(32);addMarker.setBounds(timelineHead.removeFromLeft(220));timelineHead.removeFromLeft(8);eraseMarker.setBounds(timelineHead.removeFromLeft(160));timelineHead.removeFromLeft(8);autoMarkerButton.setBounds(timelineHead.removeFromLeft(170));timelineHead.removeFromLeft(6);detectionMode.setBounds(timelineHead.removeFromLeft(150));timelineHead.removeFromLeft(6);detectionSensitivity.setBounds(timelineHead.removeFromLeft(105));timelineHead.removeFromLeft(8);noteChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);octaveChoice.setBounds(timelineHead.removeFromLeft(90));timelineHead.removeFromLeft(6);clipDurationChoice.setBounds(timelineHead.removeFromLeft(95));timelineHead.removeFromLeft(8);preloadClipButton.setBounds(timelineHead.removeFromLeft(190));timelineHead.removeFromLeft(6);preloadAllButton.setBounds(timelineHead.removeFromLeft(175));timelineHead.removeFromLeft(6);unloadAllButton.setBounds(timelineHead.removeFromLeft(175));
          a.removeFromTop(5);auto markerTools=a.removeFromTop(28);clearAllMarkersButton.setBounds(markerTools.removeFromLeft(190));markerTools.removeFromLeft(8);undoMarkersButton.setBounds(markerTools.removeFromLeft(110));markerTools.removeFromLeft(6);redoMarkersButton.setBounds(markerTools.removeFromLeft(110));
         a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);preloadProgressBar.setBounds(preloadRow.removeFromLeft(250));preloadRow.removeFromLeft(10);preloadStatusLabel.setBounds(preloadRow);
-        a.removeFromTop(5);timelineViewport.setBounds(a.removeFromTop(juce::jmax(260,a.getHeight()-48)));timeline.setSize(timelineViewport.getWidth(),timeline.requiredHeight());a.removeFromTop(8);
+        a.removeFromTop(5);pinnedWaveform.setBounds(a.removeFromTop(76));a.removeFromTop(4);timelineViewport.setBounds(a.removeFromTop(juce::jmax(180,a.getHeight()-48)));timeline.setSize(timelineViewport.getWidth(),timeline.requiredHeight());a.removeFromTop(8);
         outputButton.setBounds(a.removeFromTop(38).withWidth(250));
     }
 private:
