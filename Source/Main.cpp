@@ -2044,13 +2044,13 @@ public:
 class OutputWindow final : public juce::DocumentWindow {
 public:
     explicit OutputWindow(VideoOutputView& sharedView):DocumentWindow("MIDI Player 4.1 | Sortie OBS",juce::Colours::black,allButtons),view(sharedView){
-        setUsingNativeTitleBar(true);setContentNonOwned(&host,true);setResizable(true,true);
+        setUsingNativeTitleBar(true);host=new VideoOutputHost();setContentOwned(host,true);setResizable(true,true);
         getConstrainer()->setFixedAspectRatio(16.0/9.0);setResizeLimits(480,270,1920,1080);centreWithSize(960,540);
     }
     void closeButtonPressed() override {setVisible(false);if(onClose)onClose();}
     void setCloseCallback(std::function<void()> callback){onClose=std::move(callback);}
-    void attachVideo(){host.attach(&view);}
-    void detachVideo(){host.detach(&view);}
+    void attachVideo(){host->attach(&view);}
+    void detachVideo(){host->detach(&view);}
     juce::String playVideo() { return view.play(); }
     void pauseVideo() { view.pause(); }
     void stopVideo() { view.stop(); }
@@ -2074,7 +2074,7 @@ public:
     void clearPreparedClips() { view.clearPreparedClips(); }
 private:
     VideoOutputView& view;
-    VideoOutputHost host;
+    VideoOutputHost* host=nullptr;
     std::function<void()> onClose;
 };
 
@@ -2764,7 +2764,7 @@ private:
         videoStatus.setText("Modification des rep\u00e8res r\u00e9tablie.",juce::dontSendNotification);
     }
     void timerCallback() override {
-        if(outputWindow && outputWindow->isVisible()){
+        if(outputWindow && (outputWindow->isVisible() || videoView->getParentComponent()==this)){
             double p=outputWindow->videoPosition();
             double duration=outputWindow->videoDuration();
             {
@@ -3070,7 +3070,7 @@ private:
 
     void ensureOutputWindow(){if(!outputWindow){outputWindow=std::make_unique<OutputWindow>(*videoView);outputWindow->setPreviewDuration(clipDuration);outputWindow->setCloseCallback([this]{embedVideo();});}}
     void detachVideo(){ensureOutputWindow();removeChildComponent(videoView.get());outputWindow->attachVideo();outputWindow->setVisible(true);outputWindow->toFront(true);videoModeButton.setButtonText("Intégrer la vidéo");resized();}
-    void embedVideo(){if(outputWindow)outputWindow->detachVideo();addAndMakeVisible(*videoView);videoModeButton.setButtonText("Détacher la vidéo");resized();}
+    void embedVideo(){if(outputWindow){outputWindow->detachVideo();outputWindow->setVisible(false);}addAndMakeVisible(*videoView);videoModeButton.setButtonText("Détacher la vidéo");resized();}
     void toggleVideoMode(){if(videoView->getParentComponent()==this)detachVideo();else embedVideo();}
     juce::File recoveryProjectFile() const {
         auto dir=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("MIDI Video Player");
