@@ -98,6 +98,8 @@ struct VideoState {
     int learnEffect = -1;
     std::atomic<int> reverbCC{-1}, stutterCC{-1};
     std::atomic<float> reverbAmount{0.0f}, stutterAmount{0.0f}, reverbSize{0.5f};
+    std::atomic<bool> reverbEnabled{false}, delayEnabled{false}, chorusEnabled{false}, flangerEnabled{false};
+    std::atomic<float> delayAmount{0.0f}, chorusAmount{0.0f}, flangerAmount{0.0f};
     std::atomic<int> reverbStyle{0};
     std::atomic<float> bpm{120.0f};
     std::atomic<int> beatDivision{4};
@@ -1446,15 +1448,88 @@ class AudioEffectsSource final : public juce::AudioSource {
 public:
  explicit AudioEffectsSource(std::shared_ptr<VideoState> s):state(std::move(s)){}
  void setSource(juce::AudioSource* source){input=source;}
- void prepareToPlay(int block,double rate) override {sampleRate=juce::jmax(8000.0,rate);if(input)input->prepareToPlay(block,rate);juce::Reverb::Parameters p;p.roomSize=.55f;p.damping=.35f;p.wetLevel=0;p.dryLevel=1;p.width=1;p.freezeMode=0;reverb.setParameters(p);reverb.reset();phase=0;currentGate=0;}
- void releaseResources() override {if(input)input->releaseResources();reverb.reset();}
- void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
-  if(!input){info.clearActiveBufferRegion();return;}input->getNextAudioBlock(info);auto* b=info.buffer;if(!b||info.numSamples<=0||b->getNumChannels()==0)return;
-  const float wet=juce::jlimit(0.0f,1.0f,state->reverbAmount.load()),size=juce::jlimit(0.0f,1.0f,state->reverbSize.load()),amount=juce::jlimit(0.0f,1.0f,state->stutterAmount.load());const int room=juce::jlimit(0,2,state->reverbStyle.load());const double bpm=juce::jlimit(40.0,240.0,(double)state->bpm.load());const int div=juce::jlimit(1,16,state->beatDivision.load());const int step=juce::jmax(1,juce::roundToInt(sampleRate*60.0/bpm/div));const int channels=b->getNumChannels();
-  for(int i=0;i<info.numSamples;++i){phase=(phase+1)%step;currentGate+=(amount-currentGate)*.004f;const float open=((float)phase/(float)step<.52f)?1.0f:0.0f;const float gain=1.0f-currentGate*(1.0f-open);for(int ch=0;ch<channels;++ch)b->setSample(ch,info.startSample+i,b->getSample(ch,info.startSample+i)*gain);}
-  if(channels>=2){juce::Reverb::Parameters p;p.roomSize=room==0?.28f+size*.28f:room==1?.55f+size*.35f:.78f+size*.20f;p.damping=room==0?.62f:room==1?.38f:.22f;p.wetLevel=wet*.65f;p.dryLevel=1.0f-wet*.25f;p.width=1;p.freezeMode=0;reverb.setParameters(p);reverb.processStereo(b->getWritePointer(0,info.startSample),b->getWritePointer(1,info.startSample),info.numSamples);}
+ void prepareToPlay(int block,double rate) override {
+  sampleRate=juce::jmax(8000.0,rate);
+  if(input)input->prepareToPlay(block,rate);
+  juce::Reverb::Parameters p;p.roomSize=.55f;p.damping=.35f;p.wetLevel=0;p.dryLevel=1;p.width=1;p.freezeMode=0;
+  reverb.setParameters(p);reverb.reset();phase=0;currentGate=0;lfoPhase=0.0;delayWrite=0;
+  const size_t capacity=(size_t)juce::jmax(4096,juce::roundToInt(sampleRate*1.25));
+  for(auto& channel:delayBuffer)channel.assign(capacity,0.0f);
  }
-private:std::shared_ptr<VideoState> state;juce::AudioSource* input=nullptr;juce::Reverb reverb;double sampleRate=44100.0;int phase=0;float currentGate=0;
+ void releaseResources() override {if(input)input->releaseResources();reverb.reset();for(auto& channel:delayBuffer)std::fill(channel.begin(),channel.end(),0.0f);delayWrite=0;}
+ void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
+  if(!input){info.clearActiveBufferRegion();return;}
+  input->getNextAudioBlock(info);auto* b=info.buffer;
+  if(!b||info.numSamples<=0||b->getNumChannels()==0)return;
+  const float reverbWet=juce::jlimit(0.0f,1.0f,state->reverbAmount.load());
+  const float size=juce::jlimit(0.0f,1.0f,state->reverbSize.load());
+  const float amount=juce::jlimit(0.0f,1.0f,state->stutterAmount.load());
+  const bool useReverb=state->reverbEnabled.load() && reverbWet>0.0001f;
+  const bool useDelay=state->delayEnabled.load();
+  const bool useChorus=state->chorusEnabled.load();
+  const bool useFlanger=state->flangerEnabled.load();
+  const float delayMix=useDelay?juce::jlimit(0.0f,1.0f,state->delayAmount.load()):0.0f;
+  const float chorusMix=useChorus?juce::jlimit(0.0f,1.0f,state->chorusAmount.load()):0.0f;
+  const float flangerMix=useFlanger?juce::jlimit(0.0f,1.0f,state->flangerAmount.load()):0.0f;
+  const int room=juce::jlimit(0,2,state->reverbStyle.load());
+  const double bpm=juce::jlimit(40.0,240.0,(double)state->bpm.load());
+  const int div=juce::jlimit(1,16,state->beatDivision.load());
+  const int step=juce::jmax(1,juce::roundToInt(sampleRate*60.0/bpm/div));
+  const int channels=b->getNumChannels();
+  const size_t capacity=delayBuffer[0].size();
+  auto readDelay=[this,capacity](int channel,double samples)->float {
+   const double position=(double)delayWrite-samples+(double)capacity;
+   const double wrapped=std::fmod(position,(double)capacity);
+   const size_t index=(size_t)wrapped;
+   const size_t next=(index+1)%capacity;
+   const float fraction=(float)(wrapped-(double)index);
+   return delayBuffer[(size_t)channel][index]*(1.0f-fraction)+delayBuffer[(size_t)channel][next]*fraction;
+  };
+  for(int i=0;i<info.numSamples;++i) {
+   phase=(phase+1)%step;
+   currentGate+=(amount-currentGate)*.004f;
+   const float open=((float)phase/(float)step<.52f)?1.0f:0.0f;
+   const float gateGain=1.0f-currentGate*(1.0f-open);
+   const double lfo=std::sin(lfoPhase);
+   const double chorusDelay=juce::jlimit(2.0,sampleRate*.08,(double)sampleRate*(.022+.008*lfo));
+   const double flangeDelay=juce::jlimit(1.0,sampleRate*.02,(double)sampleRate*(.0035+.0025*lfo));
+   float dry[2]{0.0f,0.0f};
+   float delayed[2]{0.0f,0.0f};
+   float chorus[2]{0.0f,0.0f};
+   float flange[2]{0.0f,0.0f};
+   for(int ch=0;ch<juce::jmin(2,channels);++ch) {
+    dry[ch]=b->getSample(ch,info.startSample+i)*gateGain;
+    if(capacity>0) {
+     delayed[ch]=readDelay(ch,sampleRate*.34);
+     chorus[ch]=readDelay(ch,chorusDelay);
+     flange[ch]=readDelay(ch,flangeDelay);
+    }
+   }
+   for(int ch=0;ch<juce::jmin(2,channels);++ch) {
+    float out=dry[ch];
+    out=out*(1.0f-delayMix*.45f)+delayed[ch]*delayMix*.72f;
+    out=out*(1.0f-chorusMix*.35f)+chorus[ch]*chorusMix*.55f;
+    out=out*(1.0f-flangerMix*.35f)+flange[ch]*flangerMix*.55f;
+    b->setSample(ch,info.startSample+i,out);
+    if(capacity>0)delayBuffer[(size_t)ch][delayWrite]=dry[ch]+delayed[ch]*.28f;
+   }
+   for(int ch=2;ch<channels;++ch)b->setSample(ch,info.startSample+i,b->getSample(ch,info.startSample+i)*gateGain);
+   if(capacity>0)delayWrite=(delayWrite+1)%capacity;
+   lfoPhase+=2.0*juce::MathConstants<double>::pi*0.23/sampleRate;
+   if(lfoPhase>=2.0*juce::MathConstants<double>::pi)lfoPhase-=2.0*juce::MathConstants<double>::pi;
+  }
+  if(channels>=2 && useReverb) {
+   juce::Reverb::Parameters p;
+   p.roomSize=room==0?.28f+size*.28f:room==1?.55f+size*.35f:.78f+size*.20f;
+   p.damping=room==0?.62f:room==1?.38f:.22f;p.wetLevel=reverbWet*.65f;p.dryLevel=1.0f-reverbWet*.25f;p.width=1;p.freezeMode=0;
+   reverb.setParameters(p);
+   reverb.processStereo(b->getWritePointer(0,info.startSample),b->getWritePointer(1,info.startSample),info.numSamples);
+  }
+ }
+private:
+ std::shared_ptr<VideoState> state;juce::AudioSource* input=nullptr;juce::Reverb reverb;
+ double sampleRate=44100.0,lfoPhase=0.0;int phase=0;float currentGate=0.0f;
+ std::array<std::vector<float>,2> delayBuffer;size_t delayWrite=0;
 };
 class VideoOutputView final : public juce::Component,
                                   private juce::Timer,
@@ -1981,11 +2056,17 @@ class EffectsPanel final : public juce::Component
 public:
     EffectsPanel(juce::Label& rn, juce::Slider& ra, juce::Slider& rs, juce::ComboBox& rstyle,
                  MidiLearnButton& rl, juce::Label& sn, juce::Slider& sa,
-                 MidiLearnButton& sl, juce::ComboBox& bpmBox, juce::ComboBox& divBox)
+                 MidiLearnButton& sl, juce::ComboBox& bpmBox, juce::ComboBox& divBox,
+                 juce::ToggleButton& reverbOn, juce::ToggleButton& delayOn, juce::Slider& delayLevel,
+                 juce::ToggleButton& chorusOn, juce::Slider& chorusLevel,
+                 juce::ToggleButton& flangerOn, juce::Slider& flangerLevel)
         : reverbName(rn), reverbAmount(ra), reverbSize(rs), reverbStyle(rstyle), reverbLearn(rl),
-          stutterName(sn), stutterAmount(sa), stutterLearn(sl), bpm(bpmBox), division(divBox)
+          stutterName(sn), stutterAmount(sa), stutterLearn(sl), bpm(bpmBox), division(divBox),
+          reverbEnabled(reverbOn), delayEnabled(delayOn), delayAmount(delayLevel),
+          chorusEnabled(chorusOn), chorusAmount(chorusLevel), flangerEnabled(flangerOn), flangerAmount(flangerLevel)
     {
-        for (auto* c : std::array<juce::Component*, 10>{&rn,&ra,&rs,&rstyle,&rl,&sn,&sa,&sl,&bpmBox,&divBox})
+        for (auto* c : std::array<juce::Component*, 17>{&rn,&ra,&rs,&rstyle,&rl,&sn,&sa,&sl,&bpmBox,&divBox,
+             &reverbOn,&delayOn,&delayLevel,&chorusOn,&chorusLevel,&flangerOn,&flangerLevel})
             addAndMakeVisible(c);
     }
     void paint(juce::Graphics& g) override
@@ -1994,32 +2075,44 @@ public:
         g.setColour(ReadableLookAndFeel::neon().withAlpha(0.65f));
         g.drawFittedText("EFFETS AUDIO", 18, 12, getWidth()-36, 28, juce::Justification::centredLeft, 1);
         g.setColour(ReadableLookAndFeel::white().withAlpha(0.55f));
-        g.drawFittedText("Réglages appliqués au son des clips vidéo.", 18, 42,
+        g.drawFittedText("Chaque effet peut être activé et dosé indépendamment.", 18, 42,
                          getWidth()-36, 22, juce::Justification::centredLeft, 1);
     }
     void resized() override
     {
         auto area=getLocalBounds().reduced(18); area.removeFromTop(76);
-        auto left=area.removeFromLeft((area.getWidth()-18)/2);
+        auto colWidth=(area.getWidth()-24)/2;
+        auto left=area.removeFromLeft(colWidth);
         auto right=area;
-        reverbName.setBounds(left.removeFromTop(26));
-        reverbAmount.setBounds(left.removeFromTop(34));
-        reverbSize.setBounds(left.removeFromTop(34));
-        reverbStyle.setBounds(left.removeFromTop(32));
-        reverbLearn.setBounds(left.removeFromTop(30));
-        stutterName.setBounds(right.removeFromTop(26));
-        stutterAmount.setBounds(right.removeFromTop(34));
-        stutterLearn.setBounds(right.removeFromTop(30));
-        right.removeFromTop(24);
-        auto tempo=right.removeFromTop(32);
+        reverbName.setBounds(left.removeFromTop(24));
+        reverbEnabled.setBounds(left.removeFromTop(28));
+        reverbAmount.setBounds(left.removeFromTop(32));
+        reverbSize.setBounds(left.removeFromTop(32));
+        reverbStyle.setBounds(left.removeFromTop(30));
+        reverbLearn.setBounds(left.removeFromTop(28));
+        stutterName.setBounds(right.removeFromTop(24));
+        stutterAmount.setBounds(right.removeFromTop(32));
+        stutterLearn.setBounds(right.removeFromTop(28));
+        right.removeFromTop(8);
+        auto tempo=right.removeFromTop(30);
         bpm.setBounds(tempo.removeFromLeft(tempo.getWidth()/2).reduced(2));
         division.setBounds(tempo.reduced(2));
+        right.removeFromTop(10);
+        delayEnabled.setBounds(right.removeFromTop(26));
+        delayAmount.setBounds(right.removeFromTop(30));
+        chorusEnabled.setBounds(right.removeFromTop(26));
+        chorusAmount.setBounds(right.removeFromTop(30));
+        flangerEnabled.setBounds(right.removeFromTop(26));
+        flangerAmount.setBounds(right.removeFromTop(30));
     }
 private:
     juce::Label& reverbName; juce::Slider& reverbAmount; juce::Slider& reverbSize;
     juce::ComboBox& reverbStyle; MidiLearnButton& reverbLearn;
     juce::Label& stutterName; juce::Slider& stutterAmount; MidiLearnButton& stutterLearn;
     juce::ComboBox& bpm; juce::ComboBox& division;
+    juce::ToggleButton& reverbEnabled; juce::ToggleButton& delayEnabled; juce::Slider& delayAmount;
+    juce::ToggleButton& chorusEnabled; juce::Slider& chorusAmount;
+    juce::ToggleButton& flangerEnabled; juce::Slider& flangerAmount;
 };
 
 class EffectsWindow final : public juce::DocumentWindow
@@ -2027,13 +2120,16 @@ class EffectsWindow final : public juce::DocumentWindow
 public:
     EffectsWindow(juce::Label& rn, juce::Slider& ra, juce::Slider& rs, juce::ComboBox& rstyle,
                   MidiLearnButton& rl, juce::Label& sn, juce::Slider& sa,
-                  MidiLearnButton& sl, juce::ComboBox& bpm, juce::ComboBox& div)
+                  MidiLearnButton& sl, juce::ComboBox& bpm, juce::ComboBox& div,
+                  juce::ToggleButton& reverbOn, juce::ToggleButton& delayOn, juce::Slider& delayLevel,
+                  juce::ToggleButton& chorusOn, juce::Slider& chorusLevel,
+                  juce::ToggleButton& flangerOn, juce::Slider& flangerLevel)
         : DocumentWindow("Effects", ReadableLookAndFeel::background(), allButtons)
     {
         setUsingNativeTitleBar(true);
-        setContentOwned(new EffectsPanel(rn,ra,rs,rstyle,rl,sn,sa,sl,bpm,div), true);
+        setContentOwned(new EffectsPanel(rn,ra,rs,rstyle,rl,sn,sa,sl,bpm,div,reverbOn,delayOn,delayLevel,chorusOn,chorusLevel,flangerOn,flangerLevel), true);
         setResizable(true,true);
-        centreWithSize(620,300);
+        centreWithSize(680,440);
     }
     void closeButtonPressed() override { setVisible(false); }
 };
@@ -2059,7 +2155,8 @@ public:
         effectsButton.onClick=[this]{
             if(!effectsWindow) effectsWindow=std::make_unique<EffectsWindow>(
                 reverbName,reverbAmountSlider,reverbSizeSlider,reverbStyleBox,reverbLearn,
-                stutterName,stutterAmountSlider,stutterLearn,bpmBox,divisionBox);
+                stutterName,stutterAmountSlider,stutterLearn,bpmBox,divisionBox,
+                reverbEnabledButton,delayEnabledButton,delayAmountSlider,chorusEnabledButton,chorusAmountSlider,flangerEnabledButton,flangerAmountSlider);
             effectsWindow->setVisible(true);
             effectsWindow->toFront(true);
         };
@@ -2088,6 +2185,42 @@ public:
         
         
         reverbName.setText("RÉVERB",juce::dontSendNotification);
+         reverbEnabledButton.setButtonText("Activer la réverbération");
+         delayEnabledButton.setButtonText("Delay | répétition");
+         chorusEnabledButton.setButtonText("Chorus | épaississement");
+         flangerEnabledButton.setButtonText("Flanger | balayage");
+         reverbEnabledButton.setToggleState(settings->getBoolValue("reverbEnabled",false),juce::dontSendNotification);
+         delayEnabledButton.setToggleState(settings->getBoolValue("delayEnabled",false),juce::dontSendNotification);
+         chorusEnabledButton.setToggleState(settings->getBoolValue("chorusEnabled",false),juce::dontSendNotification);
+         flangerEnabledButton.setToggleState(settings->getBoolValue("flangerEnabled",false),juce::dontSendNotification);
+         state->reverbEnabled.store(reverbEnabledButton.getToggleState());
+         state->delayEnabled.store(delayEnabledButton.getToggleState());
+         state->chorusEnabled.store(chorusEnabledButton.getToggleState());
+         state->flangerEnabled.store(flangerEnabledButton.getToggleState());
+         for(auto* slider:{&delayAmountSlider,&chorusAmountSlider,&flangerAmountSlider}) {
+             slider->setRange(0.0,1.0,0.01);
+             slider->setTextBoxStyle(juce::Slider::TextBoxRight,false,42,18);
+         }
+         delayAmountSlider.setValue(settings->getDoubleValue("delayAmount",0.30),juce::dontSendNotification);
+         chorusAmountSlider.setValue(settings->getDoubleValue("chorusAmount",0.25),juce::dontSendNotification);
+         flangerAmountSlider.setValue(settings->getDoubleValue("flangerAmount",0.25),juce::dontSendNotification);
+         state->delayAmount.store((float)delayAmountSlider.getValue());
+         state->chorusAmount.store((float)chorusAmountSlider.getValue());
+         state->flangerAmount.store((float)flangerAmountSlider.getValue());
+         auto bindEffectToggle=[this](juce::ToggleButton& button,std::atomic<bool>& value,const juce::String& key) {
+             button.onClick=[this,&button,&value,key] {
+                 value.store(button.getToggleState());
+                 settings->setValue(key,button.getToggleState());
+                 settings->saveIfNeeded();
+             };
+         };
+         bindEffectToggle(reverbEnabledButton,state->reverbEnabled,"reverbEnabled");
+         bindEffectToggle(delayEnabledButton,state->delayEnabled,"delayEnabled");
+         bindEffectToggle(chorusEnabledButton,state->chorusEnabled,"chorusEnabled");
+         bindEffectToggle(flangerEnabledButton,state->flangerEnabled,"flangerEnabled");
+         delayAmountSlider.onValueChange=[this]{state->delayAmount.store((float)delayAmountSlider.getValue());settings->setValue("delayAmount",delayAmountSlider.getValue());settings->saveIfNeeded();};
+         chorusAmountSlider.onValueChange=[this]{state->chorusAmount.store((float)chorusAmountSlider.getValue());settings->setValue("chorusAmount",chorusAmountSlider.getValue());settings->saveIfNeeded();};
+         flangerAmountSlider.onValueChange=[this]{state->flangerAmount.store((float)flangerAmountSlider.getValue());settings->setValue("flangerAmount",flangerAmountSlider.getValue());settings->saveIfNeeded();};
         reverbSizeSlider.setRange(0.0,1.0,0.01); reverbSizeSlider.setTextBoxStyle(juce::Slider::TextBoxRight,false,42,18); reverbSizeSlider.setValue(settings->getDoubleValue("reverbSize",0.5),juce::dontSendNotification); state->reverbSize.store((float)reverbSizeSlider.getValue());
         reverbStyleBox.addItem("Room",1); reverbStyleBox.addItem("Hall",2); reverbStyleBox.addItem("Space",3); reverbStyleBox.setSelectedId(settings->getIntValue("reverbStyle",1),juce::dontSendNotification); state->reverbStyle.store(reverbStyleBox.getSelectedId()-1);
         stutterName.setText("VOLUME RYTHMIQUE",juce::dontSendNotification);
@@ -2910,7 +3043,8 @@ private:
     std::array<MidiLearnButton,EffectCount> effectLearnButtons;
     juce::Label reverbName,stutterName;
     MidiLearnButton reverbLearn,stutterLearn;
-    juce::Slider reverbAmountSlider,stutterAmountSlider,reverbSizeSlider;
+    juce::Slider reverbAmountSlider,stutterAmountSlider,reverbSizeSlider,delayAmountSlider,chorusAmountSlider,flangerAmountSlider;
+    juce::ToggleButton reverbEnabledButton,delayEnabledButton,chorusEnabledButton,flangerEnabledButton;
     juce::ComboBox reverbStyleBox,bpmBox,divisionBox;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
     juce::TextButton openVideo,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,clearAllMarkersButton,undoMarkersButton,redoMarkersButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,unloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;std::unique_ptr<EffectsWindow> effectsWindow;
