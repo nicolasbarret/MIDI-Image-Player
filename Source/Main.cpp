@@ -2496,10 +2496,13 @@ public:
           unloadAll(unload), clearAll(clear), undoMarkers(undo), redoMarkers(redo),
           preloadProgress(progress), videoStatus(status) {
         addAndMakeVisible(videoChoice);
-        for (auto* component : {&timelineViewport,&pinnedWaveform,&addMarker,&eraseMarker,&autoMarker,
-             &detectionMode,&detectionSensitivity,&noteChoice,&octaveChoice,&clipDurationChoice,
-             &preloadClip,&preloadAll,&unloadAll,&clearAll,&undoMarkers,&redoMarkers,
-             &preloadProgress,&videoStatus}) addAndMakeVisible(*component);
+        const std::array<juce::Component*,18> children{{
+            &timelineViewport,&pinnedWaveform,&addMarker,&eraseMarker,&autoMarker,
+            &detectionMode,&detectionSensitivity,&noteChoice,&octaveChoice,&clipDurationChoice,
+            &preloadClip,&preloadAll,&unloadAll,&clearAll,&undoMarkers,&redoMarkers,
+            &preloadProgress,&videoStatus
+        }};
+        for(auto* component:children) addAndMakeVisible(*component);
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(ReadableLookAndFeel::background());
