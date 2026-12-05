@@ -2164,6 +2164,44 @@ public:
     void closeButtonPressed() override { setVisible(false); }
 };
 
+class EncodingDiagnosticComponent final : public juce::Component {
+public:
+    EncodingDiagnosticComponent() {
+        setSize(620, 310);
+        const auto accent = juce::String::charToString((juce::juce_wchar)0x00e9);
+        const juce::String byCodePoint = juce::String("D") + accent + "part - R" + accent + "verb" + accent + "ration";
+        const char utf8Bytes[] = { 'D', (char)0xc3, (char)0xa9, 'p', 'a', 'r', 't', 0 };
+        const auto byUtf8 = juce::String::fromUTF8(utf8Bytes);
+        const auto byLiteral = juce::String(u8"D\u00e9part - R\u00e9verb\u00e9ration");
+        addAndMakeVisible(utf8Label); addAndMakeVisible(codePointLabel); addAndMakeVisible(literalLabel);
+        utf8Label.setText(byUtf8, juce::dontSendNotification);
+        codePointLabel.setText(byCodePoint, juce::dontSendNotification);
+        literalLabel.setText(byLiteral, juce::dontSendNotification);
+        for (auto* label : { &utf8Label, &codePointLabel, &literalLabel }) {
+            label->setFont(juce::Font(juce::FontOptions("Tahoma", 19.0f)));
+            label->setColour(juce::Label::textColourId, juce::Colours::white);
+            label->setJustificationType(juce::Justification::centredLeft);
+        }
+    }
+    void paint(juce::Graphics& g) override {
+        g.fillAll(juce::Colour(0xff202020)); g.setColour(juce::Colours::white);
+        g.setFont(juce::Font(juce::FontOptions("Tahoma", 15.0f, juce::Font::bold)));
+        g.drawText("TEST D'ENCODAGE WINDOWS / JUCE", 18, 12, getWidth()-36, 28, juce::Justification::centredLeft);
+        g.setFont(juce::Font(juce::FontOptions("Tahoma", 13.0f)));
+        g.drawText("A. Decode depuis des octets UTF-8 explicites", 18, 52, getWidth()-36, 22, juce::Justification::centredLeft);
+        g.drawText("B. Construction directe avec le code Unicode U+00E9", 18, 116, getWidth()-36, 22, juce::Justification::centredLeft);
+        g.drawText("C. Litteral C++ UTF-8", 18, 180, getWidth()-36, 22, juce::Justification::centredLeft);
+        g.drawText("Les trois lignes doivent afficher : Depart - Reverberation (avec accents)", 18, 250, getWidth()-36, 30, juce::Justification::centredLeft);
+    }
+    void resized() override {
+        utf8Label.setBounds(24, 76, getWidth()-48, 30);
+        codePointLabel.setBounds(24, 140, getWidth()-48, 30);
+        literalLabel.setBounds(24, 204, getWidth()-48, 30);
+    }
+private:
+    juce::Label utf8Label, codePointLabel, literalLabel;
+};
+
 class MainView final : public juce::Component, private juce::Timer, private juce::KeyListener {
 public:
     MainView():state(std::make_shared<VideoState>()),router(state),timeline(state),pinnedWaveform(timeline),videoView(std::make_unique<VideoOutputView>(state)){
@@ -2186,7 +2224,7 @@ public:
          auto showPopup=[this](juce::TextButton& anchor,juce::PopupMenu menu,std::function<void(int)> callback){menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),[callback](int result){if(callback)callback(result);});};
          fileMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,"Nouveau projet");menu.addItem(2,"Ouvrir un projet...");menu.addSeparator();menu.addItem(3,"Enregistrer");menu.addItem(4,"Enregistrer sous...");showPopup(fileMenuButton,std::move(menu),[this](int id){if(id==1)newProjectAction();else if(id==2)chooseProjectToOpen();else if(id==3)saveProjectAction();else if(id==4)chooseProjectToSave();});};
          effectsMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,u8"S\u00e9quenceur de riffs");menu.addItem(2,u8"Effets audio et vid\u00e9o");showPopup(effectsMenuButton,std::move(menu),[this](int id){if(id==1){if(!riffWindow)riffWindow=std::make_unique<RiffSequencerWindow>(state,[this]{markProjectDirty();});riffWindow->syncControls();riffWindow->setVisible(true);riffWindow->toFront(true);}else if(id==2){if(!effectsWindow)effectsWindow=std::make_unique<EffectsWindow>(reverbName,reverbAmountSlider,reverbSizeSlider,reverbStyleBox,reverbLearn,stutterName,stutterAmountSlider,stutterLearn,bpmBox,divisionBox,reverbEnabledButton,delayEnabledButton,delayAmountSlider,chorusEnabledButton,chorusAmountSlider,flangerEnabledButton,flangerAmountSlider);effectsWindow->setVisible(true);effectsWindow->toFront(true);}});};
-         settingsMenuButton.onClick=[this,showPopup]{juce::PopupMenu backgrounds,accents,fonts,menu;const char* bgNames[]={"Noir","Anthracite","Bleu nuit","Vert sombre","Prune","Bordeaux","Marine","Ardoise","Brun profond","Gris graphite"};const char* acNames[]={"Vert","Bleu","Violet","Orange","Rouge","Blanc","Cyan","Rose","Jaune","Turquoise","Magenta","Vert citron"};const char* fontNames[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};for(int i=0;i<10;++i)backgrounds.addItem(100+i,bgNames[i],true,appearanceBackground.getSelectedId()==i+1);for(int i=0;i<12;++i)accents.addItem(200+i,acNames[i],true,appearanceAccent.getSelectedId()==i+1);for(int i=0;i<20;++i)fonts.addItem(500+i,fontNames[i],true,ReadableLookAndFeel::selectedFontName()==fontNames[i]);menu.addSubMenu("Couleur du fond",backgrounds);menu.addSubMenu("Couleur des traits",accents);menu.addSubMenu(u8"Police d'\u00e9criture",fonts);juce::PopupMenu pcOctaves;for(int octave=1;octave<=6;++octave)pcOctaves.addItem(400+octave,"Do"+juce::String(octave),true,pcOctaveChoice.getSelectedId()==octave);menu.addSeparator();menu.addSubMenu("Octave du clavier PC",pcOctaves);menu.addItem(300,u8"Clavier PC activ\u00e9",true,pcKeyboardButton.getToggleState());showPopup(settingsMenuButton,std::move(menu),[this](int id){if(id>=100&&id<110)appearanceBackground.setSelectedId(id-99);else if(id>=200&&id<212)appearanceAccent.setSelectedId(id-199);else if(id>=500&&id<520){const char* names[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};ReadableLookAndFeel::selectedFontName()=names[id-500];settings->setValue("uiFont",ReadableLookAndFeel::selectedFontName());settings->saveIfNeeded();repaint();for(auto* c:getChildren())c->repaint();timeline.repaint();pinnedWaveform.repaint();}else if(id>=401&&id<=406)pcOctaveChoice.setSelectedId(id-400);else if(id==300)pcKeyboardButton.triggerClick();});};
+         settingsMenuButton.onClick=[this,showPopup]{juce::PopupMenu backgrounds,accents,fonts,menu;const char* bgNames[]={"Noir","Anthracite","Bleu nuit","Vert sombre","Prune","Bordeaux","Marine","Ardoise","Brun profond","Gris graphite"};const char* acNames[]={"Vert","Bleu","Violet","Orange","Rouge","Blanc","Cyan","Rose","Jaune","Turquoise","Magenta","Vert citron"};const char* fontNames[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};for(int i=0;i<10;++i)backgrounds.addItem(100+i,bgNames[i],true,appearanceBackground.getSelectedId()==i+1);for(int i=0;i<12;++i)accents.addItem(200+i,acNames[i],true,appearanceAccent.getSelectedId()==i+1);for(int i=0;i<20;++i)fonts.addItem(500+i,fontNames[i],true,ReadableLookAndFeel::selectedFontName()==fontNames[i]);menu.addSubMenu("Couleur du fond",backgrounds);menu.addSubMenu("Couleur des traits",accents);menu.addSubMenu(u8"Police d'\u00e9criture",fonts);juce::PopupMenu pcOctaves;for(int octave=1;octave<=6;++octave)pcOctaves.addItem(400+octave,"Do"+juce::String(octave),true,pcOctaveChoice.getSelectedId()==octave);menu.addSeparator();menu.addSubMenu("Octave du clavier PC",pcOctaves);menu.addItem(300,u8"Clavier PC activ\u00e9",true,pcKeyboardButton.getToggleState());menu.addSeparator();menu.addItem(301,"Diagnostic encodage Windows / JUCE...");showPopup(settingsMenuButton,std::move(menu),[this](int id){if(id>=100&&id<110)appearanceBackground.setSelectedId(id-99);else if(id>=200&&id<212)appearanceAccent.setSelectedId(id-199);else if(id>=500&&id<520){const char* names[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};ReadableLookAndFeel::selectedFontName()=names[id-500];settings->setValue("uiFont",ReadableLookAndFeel::selectedFontName());settings->saveIfNeeded();repaint();for(auto* c:getChildren())c->repaint();timeline.repaint();pinnedWaveform.repaint();}else if(id>=401&&id<=406)pcOctaveChoice.setSelectedId(id-400);else if(id==300)pcKeyboardButton.triggerClick();else if(id==301){if(!encodingDiagnosticWindow){encodingDiagnosticWindow=std::make_unique<juce::DocumentWindow>("Diagnostic encodage",juce::Colour(0xff202020),juce::DocumentWindow::closeButton);encodingDiagnosticWindow->setUsingNativeTitleBar(true);encodingDiagnosticWindow->setContentOwned(new EncodingDiagnosticComponent(),true);encodingDiagnosticWindow->setResizable(false,false);encodingDiagnosticWindow->centreWithSize(620,310);encodingDiagnosticWindow->setVisible(true);}encodingDiagnosticWindow->toFront(true);}});};
          volumeLabel.setText("Volume",juce::dontSendNotification);volumeSlider.setRange(0.0,200.0,1.0);volumeSlider.setTextBoxStyle(juce::Slider::TextBoxRight,false,54,22);volumeSlider.setTextValueSuffix(" %");volumeSlider.setValue(settings->getDoubleValue("masterVolume",100.0),juce::dontSendNotification);state->masterVolume.store((float)(volumeSlider.getValue()/100.0));volumeSlider.onValueChange=[this]{state->masterVolume.store((float)(volumeSlider.getValue()/100.0));settings->setValue("masterVolume",volumeSlider.getValue());settings->saveIfNeeded();};
          newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
@@ -3277,6 +3315,7 @@ private:
     std::map<int,int> pcHeldKeys;
     juce::TextButton newProject,openProject,saveProject,saveAsProject,riffButton,effectsButton;
     std::unique_ptr<RiffSequencerWindow> riffWindow;
+     std::unique_ptr<juce::DocumentWindow> encodingDiagnosticWindow;
      juce::TextButton fileMenuButton,effectsMenuButton,settingsMenuButton;
      juce::Label volumeLabel;
      juce::Slider volumeSlider;
