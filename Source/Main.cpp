@@ -2223,6 +2223,118 @@ private:
     juce::Label utf8Label, codePointLabel, literalLabel;
 };
 
+
+class ArrangementTimeline final : public juce::Component
+{
+public:
+    std::function<void(int)> onOpenRiff;
+    std::function<void()> onTransportPlay, onTransportStop, onPanic, onChanged;
+    ArrangementTimeline()
+    {
+        addAndMakeVisible(playButton); addAndMakeVisible(pauseButton);
+        addAndMakeVisible(stopButton); addAndMakeVisible(panicButton);
+        addAndMakeVisible(loopButton);
+        playButton.setButtonText("Lire"); pauseButton.setButtonText("Pause");
+        stopButton.setButtonText("Stop"); panicButton.setButtonText("PANIC");
+        loopButton.setButtonText("Boucle");
+        playButton.onClick=[this]{playing=true;paused=false;if(onTransportPlay)onTransportPlay();repaint();};
+        pauseButton.onClick=[this]{paused=true;playing=false;repaint();};
+        stopButton.onClick=[this]{playing=false;paused=false;if(onTransportStop)onTransportStop();repaint();};
+        panicButton.onClick=[this]{playing=false;paused=false;if(onPanic)onPanic();repaint();};
+        loopButton.setClickingTogglesState(true);
+        loopButton.onClick=[this]{loopEnabled=loopButton.getToggleState();repaint();};
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(juce::Colour(0xff080b08));
+        auto r=getLocalBounds().toFloat();
+        g.setColour(juce::Colour(0xff192219));g.fillRoundedRectangle(r,6.0f);
+        g.setColour(ReadableLookAndFeel::white());g.setFont(ReadableLookAndFeel::uiFont(15.0f,juce::Font::bold));
+        g.drawText("ARRANGEMENT | 4 PISTES | 1 BLOC = 1 MESURE",12,4,getWidth()-24,24,juce::Justification::centredLeft);
+        const int header=92, top=38, rowH=42, gridX=header+8, usable=juce::jmax(1,getWidth()-gridX-12);
+        const float barW=(float)usable/16.0f;
+        for(int bar=0;bar<16;++bar){
+            const int x=gridX+juce::roundToInt(bar*barW);
+            g.setColour(juce::Colour(0xff263326));g.drawVerticalLine(x,(float)top,(float)(top+4*rowH));
+            g.setColour(ReadableLookAndFeel::white().withAlpha(0.55f));g.setFont(ReadableLookAndFeel::uiFont(10.0f));
+            g.drawText(juce::String(bar+1),x+2,top-12,30,12,juce::Justification::centredLeft);
+        }
+        for(int track=0;track<4;++track){
+            const int y=top+track*rowH;
+            g.setColour(trackMuted[(size_t)track]?juce::Colour(0xff343b34):juce::Colour(0xff202a20));
+            g.fillRoundedRectangle(4.0f,(float)y+2.0f,(float)header-4.0f,(float)rowH-4.0f,4.0f);
+            g.setColour(ReadableLookAndFeel::white());g.setFont(ReadableLookAndFeel::uiFont(12.0f,juce::Font::bold));
+            g.drawText("PISTE "+juce::String(track+1),10,y+3,72,17,juce::Justification::centredLeft);
+            g.setFont(ReadableLookAndFeel::uiFont(10.0f));g.setColour(trackMuted[(size_t)track]?juce::Colours::orange:ReadableLookAndFeel::neon());
+            g.drawText(trackMuted[(size_t)track]?"MUTE":"ON",10,y+20,50,13,juce::Justification::centredLeft);
+            for(int bar=0;bar<16;++bar){
+                const int x=gridX+juce::roundToInt(bar*barW), right=gridX+juce::roundToInt((bar+1)*barW);
+                g.setColour(juce::Colour(0xff111811));g.fillRect(x+1,y+3,right-x-2,rowH-6);
+                if(blocks[(size_t)track][(size_t)bar]){
+                    g.setColour(trackMuted[(size_t)track]?juce::Colour(0xff596459):juce::Colour(0xff247b36));
+                    g.fillRoundedRectangle((float)x+2,(float)y+5,(float)(right-x-4),(float)rowH-10,4.0f);
+                    g.setColour(juce::Colours::white);g.setFont(ReadableLookAndFeel::uiFont(10.0f));
+                    g.drawText("RIFF "+juce::String(track+1),(float)x+4,(float)y+7,(float)(right-x-8),(float)rowH-14,juce::Justification::centred);
+                }
+            }
+        }
+        if(loopEnabled && loopEnd>loopStart){
+            const float x1=(float)gridX+loopStart*barW,x2=(float)gridX+loopEnd*barW;
+            g.setColour(ReadableLookAndFeel::neon().withAlpha(0.13f));g.fillRect(x1,(float)top,x2-x1,(float)(4*rowH));
+            g.setColour(ReadableLookAndFeel::neon());g.drawRect(x1,(float)top,x2-x1,(float)(4*rowH),1.5f);
+        }
+        if(playing){g.setColour(ReadableLookAndFeel::neon());g.fillEllipse((float)getWidth()-18,8,8,8);}
+    }
+    void resized() override
+    {
+        auto area=getLocalBounds().reduced(8);auto bar=area.removeFromTop(28);bar.removeFromLeft(250);
+        playButton.setBounds(bar.removeFromLeft(62));bar.removeFromLeft(4);
+        pauseButton.setBounds(bar.removeFromLeft(66));bar.removeFromLeft(4);
+        stopButton.setBounds(bar.removeFromLeft(58));bar.removeFromLeft(4);
+        panicButton.setBounds(bar.removeFromLeft(72));bar.removeFromLeft(4);
+        loopButton.setBounds(bar.removeFromLeft(72));
+    }
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        const int header=92,top=38,rowH=42,gridX=header+8,usable=juce::jmax(1,getWidth()-gridX-12);
+        if(e.position.x<header && e.position.y>=top){
+            const int track=juce::jlimit(0,3,(int)((e.position.y-top)/rowH));
+            trackMuted[(size_t)track]=!trackMuted[(size_t)track];repaint();if(onChanged)onChanged();return;
+        }
+        if(e.position.x<gridX||e.position.y<top)return;
+        const int bar=juce::jlimit(0,15,(int)((e.position.x-gridX)/(float)usable*16.0f));
+        const int track=juce::jlimit(0,3,(int)((e.position.y-top)/rowH));
+        if(e.mods.isRightButtonDown()){
+            blocks[(size_t)track][(size_t)bar]=false;
+            repaint();if(onChanged)onChanged();return;
+        }
+        if(e.mods.isShiftDown()){loopSelecting=true;loopStart=bar;loopEnd=bar+1;repaint();return;}
+        if(blocks[(size_t)track][(size_t)bar]){
+            if(onOpenRiff)onOpenRiff(track);
+        }else{
+            blocks[(size_t)track][(size_t)bar]=true;
+            if(onChanged)onChanged();repaint();
+            if(onOpenRiff)onOpenRiff(track);
+        }
+    }
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        if(!loopSelecting)return;
+        const int gridX=100,usable=juce::jmax(1,getWidth()-gridX-12);
+        const int bar=juce::jlimit(0,16,(int)((e.position.x-gridX)/(float)usable*16.0f));
+        loopEnd=juce::jmax(loopStart+1,bar);repaint();
+    }
+    void mouseUp(const juce::MouseEvent&) override {if(loopSelecting){loopSelecting=false;loopEnabled=true;loopButton.setToggleState(true,juce::dontSendNotification);repaint();}}
+    bool isTrackMuted(int track)const{return track>=0&&track<4?trackMuted[(size_t)track]:false;}
+private:
+    juce::TextButton playButton,pauseButton,stopButton,panicButton,loopButton;
+    std::array<std::array<bool,16>,4> blocks{};
+    std::array<bool,4> trackMuted{{false,false,false,false}};
+    bool playing=false,paused=false,loopEnabled=false,loopSelecting=false;
+    int loopStart=0,loopEnd=0;
+};
+
 class MainView final : public juce::Component, private juce::Timer, private juce::KeyListener {
 public:
     MainView():state(std::make_shared<VideoState>()),router(state),timeline(state),pinnedWaveform(timeline),videoView(std::make_unique<VideoOutputView>(state)){
@@ -2232,7 +2344,7 @@ public:
         clipDuration = juce::jlimit(0.2, 8.0, settings->getDoubleValue("clipDuration", 2.0));
         for(int i=0;i<MaxNotes;++i){auto key="markers"+juce::String(i);state->markers[(size_t)i]=parseMarkers(settings->getValue(key));}
         state->octaveCount=juce::jlimit(1,MaxOctaves,settings->getIntValue("octaveCount",1));
-        timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(pinnedWaveform); addAndMakeVisible(timelineViewport); addAndMakeVisible(*videoView); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText(juce::String::fromUTF8(u8"Aucune vid\u00e9o charg\u00e9e"),juce::dontSendNotification);
+        timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(pinnedWaveform); addAndMakeVisible(timelineViewport); addAndMakeVisible(arrangementTimeline); addAndMakeVisible(*videoView); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText(juce::String::fromUTF8(u8"Aucune vid\u00e9o charg\u00e9e"),juce::dontSendNotification);
         ReadableLookAndFeel::selectedFontName()=settings->getValue("uiFont","Tahoma");
         setLookAndFeel(&readableLookAndFeel);
         addKeyListener(this);
@@ -2299,12 +2411,12 @@ public:
             effectsWindow->toFront(true);
         };
         riffButton.setButtonText(juce::String::fromUTF8(u8"S\u00e9quenceur de riffs"));
-        riffButton.onClick=[this]{
-            if(!riffWindow) riffWindow=std::make_unique<RiffSequencerWindow>(state,[this]{markProjectDirty();});
-            riffWindow->syncControls();
-            riffWindow->setVisible(true);
-            riffWindow->toFront(true);
-        };
+        arrangementTimeline.onOpenRiff=[this](int track){openRiffEditor(track);};
+        arrangementTimeline.onTransportPlay=[this]{state->riffResetCounter.fetch_add(1);state->riffPlaying.store(true);};
+        arrangementTimeline.onTransportStop=[this]{state->riffPlaying.store(false);state->riffResetCounter.fetch_add(1);};
+        arrangementTimeline.onPanic=[this]{state->riffPlaying.store(false);state->riffResetCounter.fetch_add(1);if(outputWindow)outputWindow->panic();};
+        arrangementTimeline.onChanged=[this]{markProjectDirty();};
+        riffButton.onClick=[this]{openRiffEditor(0);};
         for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&openVideo,&play,&pause,&stop,&panicButton,&addMarker,&eraseMarker,&autoMarkerButton,&clearAllMarkersButton,&undoMarkersButton,&redoMarkersButton,&refresh,&outputButton,&audioOutputButton,&preloadClipButton,&preloadAllButton}) {
             b->setColour(juce::TextButton::buttonColourId,juce::Colour(0xff101610));
             b->setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff39ff14).withAlpha(0.22f));
@@ -2702,6 +2814,11 @@ public:
         timeline.refreshHeight(); timelineViewport.setViewPosition(0,0);
         markProjectDirty(); updatePreloadSelectionText();
     }
+    void openRiffEditor(int trackIndex) {
+        juce::ignoreUnused(trackIndex);
+        if(!riffWindow) riffWindow=std::make_unique<RiffSequencerWindow>(state,[this]{markProjectDirty();});
+        riffWindow->syncControls();riffWindow->setVisible(true);riffWindow->toFront(true);
+    }
     void rebuildNoteChoice() {
         const int previous=noteChoice.getSelectedId();
         int count=1; { const juce::ScopedLock sl(state->lock); count=state->octaveCount; }
@@ -2773,7 +2890,7 @@ public:
         redoMarkersButton.setBounds(markerTools.removeFromLeft(110));
         a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);
         preloadProgressBar.setBounds(preloadRow.removeFromLeft(250));preloadRow.removeFromLeft(10);preloadStatusLabel.setBounds(preloadRow);
-        a.removeFromTop(5);pinnedWaveform.setBounds(a.removeFromTop(76));a.removeFromTop(4);timelineViewport.setBounds(a.removeFromTop(juce::jmax(180,a.getHeight()-48)));timeline.setSize(timelineViewport.getWidth(),timeline.requiredHeight());a.removeFromTop(8);
+        a.removeFromTop(5);pinnedWaveform.setBounds(a.removeFromTop(76));a.removeFromTop(4);arrangementTimeline.setBounds(a.removeFromTop(220));timelineViewport.setBounds(0,0,0,0);timeline.setSize(1,timeline.requiredHeight());a.removeFromTop(8);
         outputButton.setBounds(a.removeFromTop(38).withWidth(250));
     }
 private:
@@ -3329,7 +3446,7 @@ private:
         auto si=settings->getValue("input"),so=settings->getValue("output");for(int i=0;i<ins.size();++i)if(ins.getReference(i).identifier==si)inputBox.setSelectedId(i+2,juce::dontSendNotification);for(int i=0;i<outs.size();++i)if(outs.getReference(i).identifier==so)outputBox.setSelectedId(i+2,juce::dontSendNotification);if(si.isNotEmpty())router.openInput(si);if(so.isNotEmpty())router.openOutput(so);}
     void selectInput(){int i=inputBox.getSelectedId()-2;if(i>=0&&i<ins.size()){auto d=ins.getReference(i);router.openInput(d.identifier);settings->setValue("input",d.identifier);settings->saveIfNeeded();}}
     void selectOutput(){int i=outputBox.getSelectedId()-2;if(i>=0&&i<outs.size()){auto d=outs.getReference(i);router.openOutput(d.identifier);settings->setValue("output",d.identifier);settings->saveIfNeeded();}}
-    std::shared_ptr<VideoState> state;MidiRouter router;MarkerTimeline timeline;PinnedWaveform pinnedWaveform;std::unique_ptr<VideoOutputView> videoView;juce::Viewport timelineViewport;juce::ThreadPool waveformJobs{1};juce::ThreadPool clipJobs{1};
+    std::shared_ptr<VideoState> state;MidiRouter router;MarkerTimeline timeline;PinnedWaveform pinnedWaveform; ArrangementTimeline arrangementTimeline;std::unique_ptr<VideoOutputView> videoView;juce::Viewport timelineViewport;juce::ThreadPool waveformJobs{1};juce::ThreadPool clipJobs{1};
     std::shared_ptr<ClipPreloadFeedback> preloadFeedback = std::make_shared<ClipPreloadFeedback>();
     double clipDuration = 2.0;
     double preloadProgressValue = 0.0;
