@@ -2376,7 +2376,7 @@ public:
         stutterName.setColour(juce::Label::textColourId,juce::Colour(0xffd8ffd1));
         for(int i=0;i<EffectCount;++i)
             state->effectCC[(size_t)i] = settings->getIntValue("effectCC"+juce::String(SavedEffectIds[(size_t)i]),-1);
-        static const char* effectNames[EffectCount] = {
+        static const juce::String effectNames[EffectCount] = {
             "Noir et blanc","Glitch visuel","Pixelisation","Stutter",
             juce::String::fromUTF8(u8"D\u00e9calage RGB"),"VHS / Scanlines","Changement de teinte","Rotation",
             "Miroir",juce::String::fromUTF8(u8"\u00c9cho vid\u00e9o"),"Zoom","Stutter chaotique"
@@ -2524,7 +2524,7 @@ public:
     }
     void setWaveformData(std::vector<float> p) { timeline.setWaveform(std::move(p)); pinnedWaveform.repaint(); }
     void updateEffectControlText() {
-        static const char* shortNames[EffectCount] = {
+        static const juce::String shortNames[EffectCount] = {
             "N&B","Glitch","Pixels","Stutter","RGB","VHS",
             "Teinte","Rotation","Miroir",juce::String::fromUTF8(u8"\u00c9cho"),"Zoom","Stutter chaotique"
         };
