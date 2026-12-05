@@ -3072,7 +3072,7 @@ public:
         }
         markerVideoChoice.clear(juce::dontSendNotification);
         for(int i=0;i<markerVideoFiles.size();++i)
-            markerVideoChoice.addItem((i==0?"Vidéo principale : ":"Vidéo "+juce::String(i+1)+" : ")+markerVideoFiles[i].getFileName(),i+1);
+            markerVideoChoice.addItem((i==0?juce::String("Vidéo principale : "):juce::String("Vidéo ")+juce::String(i+1)+" : ")+markerVideoFiles[i].getFileName(),i+1);
         markerVideoChoice.setSelectedId(1,juce::dontSendNotification);
     }
     void switchMarkerFile(const juce::File& selected) {
