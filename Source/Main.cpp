@@ -2524,6 +2524,7 @@ public:
         pinnedWaveform.setBounds(area.removeFromTop(74));
         area.removeFromTop(5);
         timelineViewport.setBounds(area.removeFromTop(juce::jmax(220,area.getHeight()-205)));
+        if(auto* viewed=timelineViewport.getViewedComponent()) viewed->setSize(timelineViewport.getWidth(),viewed->getHeight());
         area.removeFromTop(8);
         auto row1=area.removeFromTop(32);
         addMarker.setBounds(row1.removeFromLeft(205)); row1.removeFromLeft(6);
@@ -3174,7 +3175,7 @@ public:
         
         a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);
         
-        a.removeFromTop(5);a.removeFromTop(4);arrangementTimeline.setBounds(a.removeFromTop(220));timeline.setSize(1,timeline.requiredHeight());a.removeFromTop(8);
+        a.removeFromTop(5);a.removeFromTop(4);arrangementTimeline.setBounds(a.removeFromTop(220));a.removeFromTop(8);
         outputButton.setBounds(a.removeFromTop(38).withWidth(250));
     }
 private:
