@@ -2328,14 +2328,14 @@ public:
         const int header=92,top=38,rowH=42,gridX=header+8,usable=juce::jmax(1,getWidth()-gridX-12);
         if(e.position.x<header && e.position.y>=top){
             const int track=juce::jlimit(0,3,(int)((e.position.y-top)/rowH));
+            if(e.mods.isRightButtonDown()){
+                state->learnTrackMute.store(track);repaint();return;
+            }
             state->trackMuted[(size_t)track].store(!state->trackMuted[(size_t)track].load());repaint();if(onChanged)onChanged();return;
         }
         if(e.position.x<gridX||e.position.y<top)return;
         const int bar=juce::jlimit(0,15,(int)((e.position.x-gridX)/(float)usable*16.0f));
         const int track=juce::jlimit(0,3,(int)((e.position.y-top)/rowH));
-        if(e.position.x<header && e.position.y>=top && e.mods.isRightButtonDown()){
-            state->learnTrackMute.store(track);repaint();return;
-        }
         if(e.mods.isRightButtonDown()){
             blocks[(size_t)track][(size_t)bar]=false;
             repaint();if(onChanged)onChanged();return;
@@ -2357,7 +2357,7 @@ public:
         loopEnd=juce::jmax(loopStart+1,bar);repaint();
     }
     void mouseUp(const juce::MouseEvent&) override {if(loopSelecting){loopSelecting=false;loopEnabled=true;loopButton.setToggleState(true,juce::dontSendNotification);repaint();}}
-    bool isTrackMuted(int track)const{return track>=0&&track<4?trackMuted[(size_t)track]:false;}
+    bool isTrackMuted(int track)const{return track>=0&&track<4?state->trackMuted[(size_t)track].load():false;}
 private:
     juce::TextButton playButton,pauseButton,stopButton,panicButton,loopButton;
     std::array<std::array<bool,16>,4> blocks{};
