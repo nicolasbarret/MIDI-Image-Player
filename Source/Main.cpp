@@ -3486,12 +3486,25 @@ private:
         else videoStatus.setText(juce::String::fromUTF8(u8"Projet charg\u00e9 : ")+file.getFileName(),juce::dontSendNotification);
     }
     void newProjectAction(){
-        {const juce::ScopedLock sl(state->lock);for(auto& m:state->markers)m.clear();state->file={};state->duration=0;state->playhead=0;state->pendingTriggers.clear();}
+        {const juce::ScopedLock sl(state->lock);
+            for(auto& m:state->markers)m.clear();
+            state->file={};state->duration=0;state->playhead=0;state->pendingTriggers.clear();state->pendingNoteOffs.clear();
+            for(int track=0;track<4;++track){
+                for(auto& cell:state->riffSteps[(size_t)track])cell.store(0);
+                for(auto& length:state->riffLengths[(size_t)track])length.store(4);
+                state->trackMuted[(size_t)track].store(false);
+                state->trackMuteCC[(size_t)track].store(-1);
+                for(auto& block:state->arrangementBlocks[(size_t)track])block.store(false);
+            }
+            state->arrangementPositionStep.store(0);state->arrangementLoopStart.store(0);state->arrangementLoopEnd.store(16);
+            state->arrangementLoopEnabled.store(false);state->riffPaused.store(false);state->riffPlaying.store(false);state->riffResetCounter.fetch_add(1);
+            state->riffNoteLength.store(4);state->riffBpm.store(120);
+        }
+        for(auto& window:riffWindows)if(window)window->syncControls();
         saveMarkers();
-        cancelPreload(juce::String::fromUTF8(u8"Nouveau projet. Aucun clip pr\u00e9charg\u00e9."));
+        cancelPreload(juce::String::fromUTF8(u8"Nouveau projet. Aucun clip pr\\u00e9charg\\u00e9."));
         if(outputWindow){outputWindow->stopVideo();outputWindow->clearPreparedClips();}
-        {const juce::ScopedLock sl(state->lock);state->file={};state->duration=0.0;state->playhead=0.0;}
-        timeline.setDuration(60.0);timeline.repaint();currentProject={};projectDirty=true;
+        timeline.setDuration(60.0);timeline.repaint();arrangementTimeline.repaint();currentProject={};projectDirty=true;
         videoStatus.setText("Nouveau projet",juce::dontSendNotification);writeRecoveryProject();
     }
     void addCurrentMarker()
