@@ -2480,6 +2480,80 @@ private:
     int loopStart=0,loopEnd=0;
 };
 
+class MarkerEditorContent final : public juce::Component {
+public:
+    MarkerEditorContent(juce::ComboBox& videos, juce::Viewport& viewport, juce::Component& waveform,
+        juce::Component& add, juce::Component& erase, juce::Component& detect,
+        juce::Component& mode, juce::Component& sensitivity, juce::Component& note,
+        juce::Component& octave, juce::Component& duration, juce::Component& preload,
+        juce::Component& preloadAll, juce::Component& unload, juce::Component& clear,
+        juce::Component& undo, juce::Component& redo, juce::Component& progress,
+        juce::Component& status)
+        : videoChoice(videos), timelineViewport(viewport), pinnedWaveform(waveform),
+          addMarker(add), eraseMarker(erase), autoMarker(detect), detectionMode(mode),
+          detectionSensitivity(sensitivity), noteChoice(note), octaveChoice(octave),
+          clipDurationChoice(duration), preloadClip(preload), preloadAll(preloadAll),
+          unloadAll(unload), clearAll(clear), undoMarkers(undo), redoMarkers(redo),
+          preloadProgress(progress), videoStatus(status) {
+        addAndMakeVisible(videoChoice);
+        for (auto* component : {&timelineViewport,&pinnedWaveform,&addMarker,&eraseMarker,&autoMarker,
+             &detectionMode,&detectionSensitivity,&noteChoice,&octaveChoice,&clipDurationChoice,
+             &preloadClip,&preloadAll,&unloadAll,&clearAll,&undoMarkers,&redoMarkers,
+             &preloadProgress,&videoStatus}) addAndMakeVisible(*component);
+    }
+    void paint(juce::Graphics& g) override {
+        g.fillAll(ReadableLookAndFeel::background());
+        g.setColour(ReadableLookAndFeel::neon());
+        g.setFont(ReadableLookAndFeel::uiFont(19.0f,juce::Font::bold));
+        g.drawText("EDITEUR DE MARQUEURS VIDEO",18,10,getWidth()-36,28,juce::Justification::centredLeft);
+        g.setColour(ReadableLookAndFeel::white());
+        g.setFont(ReadableLookAndFeel::uiFont(12.0f));
+        g.drawText("Choisis une vidéo, puis place et ajuste ses repères sur la timeline.",18,39,getWidth()-36,20,juce::Justification::centredLeft);
+    }
+    void resized() override {
+        auto area=getLocalBounds().reduced(16);
+        area.removeFromTop(64);
+        auto selector=area.removeFromTop(32);
+        videoChoice.setBounds(selector.removeFromLeft(560));
+        area.removeFromTop(8);
+        pinnedWaveform.setBounds(area.removeFromTop(74));
+        area.removeFromTop(5);
+        timelineViewport.setBounds(area.removeFromTop(juce::jmax(220,area.getHeight()-205)));
+        area.removeFromTop(8);
+        auto row1=area.removeFromTop(32);
+        addMarker.setBounds(row1.removeFromLeft(205)); row1.removeFromLeft(6);
+        eraseMarker.setBounds(row1.removeFromLeft(155)); row1.removeFromLeft(6);
+        autoMarker.setBounds(row1.removeFromLeft(170)); row1.removeFromLeft(6);
+        detectionMode.setBounds(row1.removeFromLeft(155)); row1.removeFromLeft(6);
+        detectionSensitivity.setBounds(row1.removeFromLeft(100));
+        area.removeFromTop(5);
+        auto row2=area.removeFromTop(32);
+        noteChoice.setBounds(row2.removeFromLeft(140)); row2.removeFromLeft(8);
+        octaveChoice.setBounds(row2.removeFromLeft(140)); row2.removeFromLeft(8);
+        clipDurationChoice.setBounds(row2.removeFromLeft(140)); row2.removeFromLeft(8);
+        preloadClip.setBounds(row2.removeFromLeft(205)); row2.removeFromLeft(6);
+        preloadAll.setBounds(row2.removeFromLeft(180)); row2.removeFromLeft(6);
+        unloadAll.setBounds(row2.removeFromLeft(180));
+        area.removeFromTop(5);
+        auto row3=area.removeFromTop(30);
+        clearAll.setBounds(row3.removeFromLeft(190)); row3.removeFromLeft(8);
+        undoMarkers.setBounds(row3.removeFromLeft(110)); row3.removeFromLeft(6);
+        redoMarkers.setBounds(row3.removeFromLeft(110)); row3.removeFromLeft(12);
+        preloadProgress.setBounds(row3.removeFromLeft(220)); row3.removeFromLeft(8);
+        videoStatus.setBounds(row3);
+    }
+private:
+    juce::ComboBox& videoChoice;
+    juce::Viewport& timelineViewport;
+    juce::Component& pinnedWaveform;
+    juce::Component& addMarker; juce::Component& eraseMarker; juce::Component& autoMarker;
+    juce::Component& detectionMode; juce::Component& detectionSensitivity;
+    juce::Component& noteChoice; juce::Component& octaveChoice; juce::Component& clipDurationChoice;
+    juce::Component& preloadClip; juce::Component& preloadAll; juce::Component& unloadAll;
+    juce::Component& clearAll; juce::Component& undoMarkers; juce::Component& redoMarkers;
+    juce::Component& preloadProgress; juce::Component& videoStatus;
+};
+
 class MainView final : public juce::Component, private juce::Timer, private juce::KeyListener {
 public:
     MainView():state(std::make_shared<VideoState>()),router(state),timeline(state),pinnedWaveform(timeline),videoView(std::make_unique<VideoOutputView>(state)){
@@ -2497,7 +2571,7 @@ public:
         addAndMakeVisible(fileMenuButton);addAndMakeVisible(effectsMenuButton);addAndMakeVisible(settingsMenuButton);addAndMakeVisible(volumeLabel);addAndMakeVisible(volumeSlider);
          addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);addAndMakeVisible(effectsButton);addAndMakeVisible(appearanceBackground);addAndMakeVisible(appearanceAccent);addAndMakeVisible(pcKeyboardButton);addAndMakeVisible(pcOctaveChoice);
          newProject.setVisible(false);openProject.setVisible(false);saveProject.setVisible(false);saveAsProject.setVisible(false);riffButton.setVisible(false);effectsButton.setVisible(false);appearanceBackground.setVisible(false);appearanceAccent.setVisible(false);pcKeyboardButton.setVisible(false);pcOctaveChoice.setVisible(false);
-        addAndMakeVisible(videoModeButton);videoModeButton.setButtonText(juce::String::fromUTF8(u8"D\u00e9tacher la vid\u00e9o"));videoModeButton.onClick=[this]{toggleVideoMode();};addAndMakeVisible(openVideo);addAndMakeVisible(addVideoTrackButton);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
+        addAndMakeVisible(markerEditorButton);markerEditorButton.setButtonText("Éditeur de marqueurs");markerEditorButton.onClick=[this]{openMarkerEditor();};addAndMakeVisible(videoModeButton);videoModeButton.setButtonText(juce::String::fromUTF8(u8"D\u00e9tacher la vid\u00e9o"));videoModeButton.onClick=[this]{toggleVideoMode();};addAndMakeVisible(openVideo);addAndMakeVisible(addVideoTrackButton);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         fileMenuButton.setButtonText("Fichier");effectsMenuButton.setButtonText("Effets");settingsMenuButton.setButtonText(juce::String::fromUTF8(u8"Param\u00e8tres"));
          auto showPopup=[this](juce::TextButton& anchor,juce::PopupMenu menu,std::function<void(int)> callback){menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),[callback](int result){if(callback)callback(result);});};
          fileMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,"Nouveau projet");menu.addItem(2,"Ouvrir un projet...");menu.addSeparator();menu.addItem(3,"Enregistrer");menu.addItem(4,"Enregistrer sous...");showPopup(fileMenuButton,std::move(menu),[this](int id){if(id==1)newProjectAction();else if(id==2)chooseProjectToOpen();else if(id==3)saveProjectAction();else if(id==4)chooseProjectToSave();});};
@@ -2710,7 +2784,7 @@ public:
         localMuteButton.onClick=[this]{const bool muted=localMuteButton.getToggleState();localMuteButton.setButtonText(muted?juce::String::fromUTF8(u8"Mute audio activ\u00e9"):juce::String::fromUTF8(u8"Mute audio d\u00e9sactiv\u00e9"));if(outputWindow)outputWindow->setOutputMuted(muted);};
         openVideo.setButtonText(juce::String::fromUTF8(u8"Ouvrir une vid\u00e9o"));openVideo.onClick=[this]{chooseVideo();};
         addVideoTrackButton.setButtonText("Ajouter piste video");
-        addVideoTrackButton.onClick=[this]{
+        markerVideoChoice.onChange=[this]{selectMarkerVideo();};\n        addVideoTrackButton.onClick=[this]{
             chooser=std::make_unique<juce::FileChooser>("Ajouter une piste video",juce::File{},"*.mp4;*.mkv;*.mov;*.avi;*.webm;*.wmv");
             chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[this](const juce::FileChooser& fc){
                 const auto file=fc.getResult();
@@ -2734,7 +2808,7 @@ public:
         detectionSensitivity.setSelectedId(juce::jlimit(1,10,settings->getIntValue("detectionSensitivity",4)),juce::dontSendNotification);
         detectionSensitivity.onChange=[this]{settings->setValue("detectionSensitivity",detectionSensitivity.getSelectedId());settings->saveIfNeeded();};
         eraseMarker.setButtonText(juce::String::fromUTF8(u8"Gomme d\u00e9sactiv\u00e9e"));eraseMarker.setClickingTogglesState(true);eraseMarker.onClick=[this]{bool on=eraseMarker.getToggleState();eraseMarker.setButtonText(on?juce::String::fromUTF8(u8"Gomme activ\u00e9e : cliquer un rep\u00e8re"):juce::String::fromUTF8(u8"Gomme d\u00e9sactiv\u00e9e"));timeline.setEraseMode(on);};
-        rebuildNoteChoice();
+        markerVideoChoice.setTextWhenNothingSelected("Sélectionner une vidéo...");\n        rebuildNoteChoice();
         noteChoice.setSelectedId(1,juce::dontSendNotification);
         for(int octaves=1;octaves<=MaxOctaves;++octaves) octaveChoice.addItem(juce::String(octaves)+" octave"+(octaves==1?"":"s"),octaves);
         octaveChoice.setSelectedId(state->octaveCount);
@@ -2801,7 +2875,7 @@ public:
         }
         startTimerHz(10);
     }
-    ~MainView() override {releasePcKeys();removeKeyListener(this);cancelPreload("Fermeture du logiciel.");for(auto& window:riffWindows)window.reset();if(outputWindow)outputWindow->detachVideo();outputWindow.reset();videoView.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
+    ~MainView() override {markerEditorWindow.reset();releasePcKeys();removeKeyListener(this);cancelPreload("Fermeture du logiciel.");for(auto& window:riffWindows)window.reset();if(outputWindow)outputWindow->detachVideo();outputWindow.reset();videoView.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
     void paint(juce::Graphics& g) override {
         g.fillAll(ReadableLookAndFeel::background());
         g.setColour(ReadableLookAndFeel::neon());
@@ -2960,6 +3034,53 @@ public:
         timeline.refreshHeight(); timelineViewport.setViewPosition(0,0);
         markProjectDirty(); updatePreloadSelectionText();
     }
+    void openMarkerEditor() {
+        if(!markerEditorWindow) {
+            markerVideoChoice.clear(juce::dontSendNotification);
+            markerVideoChoice.addItem("Vidéo principale : "+state->file.getFileName(),1);
+            if(videoView) {
+                auto paths=videoView->getAdditionalVideoTrackPaths();
+                for(int i=0;i<paths.size();++i) markerVideoChoice.addItem("Vidéo "+juce::String(i+2)+" : "+juce::File(paths[i]).getFileName(),i+2);
+            }
+            markerVideoChoice.setSelectedId(1,juce::dontSendNotification);
+            auto* content=new MarkerEditorContent(markerVideoChoice,timelineViewport,pinnedWaveform,
+                addMarker,eraseMarker,autoMarkerButton,detectionMode,detectionSensitivity,noteChoice,
+                octaveChoice,clipDurationChoice,preloadClipButton,preloadAllButton,unloadAllButton,
+                clearAllMarkersButton,undoMarkersButton,redoMarkersButton,preloadProgressBar,videoStatus);
+            markerEditorWindow=std::make_unique<juce::DocumentWindow>("Éditeur de marqueurs",ReadableLookAndFeel::background(),juce::DocumentWindow::closeButton);
+            markerEditorWindow->setUsingNativeTitleBar(true);
+            markerEditorWindow->setContentOwned(content,true);
+            markerEditorWindow->setResizable(true,true);
+            markerEditorWindow->centreWithSize(1450,850);
+            refreshMarkerVideoChoices();
+        }
+        markerEditorWindow->setVisible(true);
+        markerEditorWindow->toFront(true);
+    }
+    void refreshMarkerVideoChoices() {
+        const auto selectedPath=state->file.getFullPathName();
+        markerVideoChoice.clear(juce::dontSendNotification);
+        int selectedId=1;
+        if(selectedPath.isNotEmpty()) markerVideoChoice.addItem("Vidéo principale : "+juce::File(selectedPath).getFileName(),1);
+        if(videoView) {
+            auto paths=videoView->getAdditionalVideoTrackPaths();
+            for(int i=0;i<paths.size();++i) {
+                const int id=i+2;
+                markerVideoChoice.addItem("Vidéo "+juce::String(id)+" : "+juce::File(paths[i]).getFileName(),id);
+            }
+        }
+        markerVideoChoice.setSelectedId(selectedId,juce::dontSendNotification);
+    }
+    void selectMarkerVideo() {
+        const int id=markerVideoChoice.getSelectedId();
+        if(id<=1 || !videoView)return;
+        auto paths=videoView->getAdditionalVideoTrackPaths();
+        const int index=id-2;
+        if(index>=0 && index<paths.size()) {
+            const juce::File selected(paths[index]);
+            if(selected.existsAsFile()) loadVideo(selected);
+        }
+    }
     void openRiffEditor(int trackIndex) {
         const int index=juce::jlimit(0,3,trackIndex);
         if(!riffWindows[(size_t)index]) riffWindows[(size_t)index]=std::make_unique<RiffSequencerWindow>(state,index,[this]{markProjectDirty();});
@@ -2977,7 +3098,7 @@ public:
         auto projectBar=a.removeFromTop(38);
         fileMenuButton.setBounds(projectBar.removeFromLeft(112));projectBar.removeFromLeft(8);
         effectsMenuButton.setBounds(projectBar.removeFromLeft(112));projectBar.removeFromLeft(8);
-        settingsMenuButton.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(22);
+        settingsMenuButton.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(8);markerEditorButton.setBounds(projectBar.removeFromLeft(175));projectBar.removeFromLeft(10);
         volumeLabel.setBounds(projectBar.removeFromLeft(58));volumeSlider.setBounds(projectBar.removeFromLeft(210));
         a.removeFromTop(8);
         auto top=a.removeFromTop(390);
@@ -3017,26 +3138,26 @@ public:
             effectLearnButtons[(size_t)i].setBounds(cell.removeFromTop(22));
         }
         a.removeFromTop(8);auto timelineHead=a.removeFromTop(32);
-        addMarker.setBounds(timelineHead.removeFromLeft(205));timelineHead.removeFromLeft(8);
-        eraseMarker.setBounds(timelineHead.removeFromLeft(150));timelineHead.removeFromLeft(8);
-        autoMarkerButton.setBounds(timelineHead.removeFromLeft(165));timelineHead.removeFromLeft(8);
-        detectionMode.setBounds(timelineHead.removeFromLeft(145));timelineHead.removeFromLeft(8);
-        detectionSensitivity.setBounds(timelineHead.removeFromLeft(90));
+        addMarker.setBounds(0,0,0,0);
+        
+        
+        
+        
         a.removeFromTop(5);auto noteRow=a.removeFromTop(32);
-        noteChoice.setBounds(noteRow.removeFromLeft(115));noteRow.removeFromLeft(12);
-        octaveChoice.setBounds(noteRow.removeFromLeft(115));noteRow.removeFromLeft(12);
-        clipDurationChoice.setBounds(noteRow.removeFromLeft(120));
+        
+        
+        
         a.removeFromTop(5);auto preloadButtons=a.removeFromTop(32);
-        preloadClipButton.setBounds(preloadButtons.removeFromLeft(205));preloadButtons.removeFromLeft(8);
-        preloadAllButton.setBounds(preloadButtons.removeFromLeft(185));preloadButtons.removeFromLeft(8);
-        unloadAllButton.setBounds(preloadButtons.removeFromLeft(185));
+        
+        
+        
         a.removeFromTop(5);auto markerTools=a.removeFromTop(28);
-        clearAllMarkersButton.setBounds(markerTools.removeFromLeft(190));markerTools.removeFromLeft(8);
-        undoMarkersButton.setBounds(markerTools.removeFromLeft(110));markerTools.removeFromLeft(6);
-        redoMarkersButton.setBounds(markerTools.removeFromLeft(110));
+        
+        
+        
         a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);
-        preloadProgressBar.setBounds(preloadRow.removeFromLeft(250));preloadRow.removeFromLeft(10);preloadStatusLabel.setBounds(preloadRow);
-        a.removeFromTop(5);pinnedWaveform.setBounds(a.removeFromTop(76));a.removeFromTop(4);arrangementTimeline.setBounds(a.removeFromTop(220));timelineViewport.setBounds(0,0,0,0);timeline.setSize(1,timeline.requiredHeight());a.removeFromTop(8);
+        
+        a.removeFromTop(5);a.removeFromTop(4);arrangementTimeline.setBounds(a.removeFromTop(220));timelineViewport.setBounds(0,0,0,0);timeline.setSize(1,timeline.requiredHeight());a.removeFromTop(8);
         outputButton.setBounds(a.removeFromTop(38).withWidth(250));
     }
 private:
@@ -3667,7 +3788,7 @@ private:
     juce::TextButton newProject,openProject,saveProject,saveAsProject,riffButton,effectsButton;
     std::array<std::unique_ptr<RiffSequencerWindow>,4> riffWindows;
      std::unique_ptr<juce::DocumentWindow> encodingDiagnosticWindow;
-     juce::TextButton fileMenuButton,effectsMenuButton,settingsMenuButton;
+     juce::TextButton fileMenuButton,effectsMenuButton,settingsMenuButton,markerEditorButton;\n     juce::ComboBox markerVideoChoice;\n     std::unique_ptr<juce::DocumentWindow> markerEditorWindow;
      juce::Label volumeLabel;
      juce::Slider volumeSlider;
     std::array<juce::Label,EffectCount> effectNameLabels;
