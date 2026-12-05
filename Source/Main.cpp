@@ -1650,7 +1650,7 @@ public:
     {
         const auto area=getLocalBounds(); clipPlayer.setBounds(area);
         const int count=1+(int)additionalVideoTracks.size();
-        const int columns=count==3?3:(count<=4?2:3), rows=(count+columns-1)/columns;
+        const int columns=count<=2?count:(int)std::ceil(std::sqrt((double)count)), rows=(count+columns-1)/columns;
         const int cw=area.getWidth()/columns, ch=area.getHeight()/rows;
         sourceVideo.setBounds(0,0,cw,ch);
         for(size_t i=0;i<additionalVideoTracks.size();++i){
@@ -1692,7 +1692,7 @@ public:
         clipPlayer.stop();audioClipSource.stop();
     }
     bool addVideoTrack(const juce::File& file){
-        if(!file.existsAsFile())return false;
+        if(!file.existsAsFile() || videoTrackCount()>=4)return false;
         if(!loadedFile.existsAsFile()){
             {const juce::ScopedLock sl(state->lock);state->file=file;}
             syncFile();
@@ -1860,12 +1860,56 @@ private:
     void timerCallback() override
     {
         syncFile();
+        updateArrangementVideoPlayback();
         if(previewEndMs!=0 && juce::Time::getMillisecondCounter()>=previewEndMs) {
             sourceVideo.pause();
 
             previewEndMs=0;
         }
     }
+    void updateArrangementVideoPlayback()
+    {
+        const bool transportActive=state->riffPlaying.load() && !state->riffPaused.load();
+        if(!transportActive) {
+            if(arrangementPlaybackWasActive) {
+                sourceVideo.stop();
+                for(auto& track:additionalVideoTracks)track->stop();
+                arrangementVideoPlaying.fill(false);
+                arrangementPlaybackWasActive=false;
+                lastArrangementBar=-1;
+            }
+            return;
+        }
+        if(!arrangementPlaybackWasActive) {
+            sourceVideo.stop();
+            for(auto& track:additionalVideoTracks)track->stop();
+            arrangementVideoPlaying.fill(false);
+            arrangementPlaybackWasActive=true;
+            lastArrangementBar=-1;
+        }
+        const int step=juce::jlimit(0,255,state->arrangementPositionStep.load());
+        const int bar=step/16;
+        if(bar==lastArrangementBar)return;
+        lastArrangementBar=bar;
+        for(int trackIndex=0;trackIndex<4;++trackIndex) {
+            vlcplayer::VideoView* player=nullptr;
+            if(trackIndex==0)player=&sourceVideo;
+            else if((size_t)(trackIndex-1)<additionalVideoTracks.size())player=additionalVideoTracks[(size_t)(trackIndex-1)].get();
+            const bool wanted=player!=nullptr &&
+                state->arrangementBlocks[(size_t)trackIndex][(size_t)bar].load() &&
+                !state->trackMuted[(size_t)trackIndex].load();
+            if(player) {
+                if(wanted && !arrangementVideoPlaying[(size_t)trackIndex]) {
+                    player->setPlayPosition(0.0);
+                    player->play();
+                } else if(!wanted && arrangementVideoPlaying[(size_t)trackIndex]) {
+                    player->stop();
+                }
+            }
+            arrangementVideoPlaying[(size_t)trackIndex]=wanted;
+        }
+    }
+
     void previewMarker(double seconds) {
         syncFile();
         if(!loadedFile.existsAsFile() || !sourceVideo.isAvailable()) return;
@@ -1921,6 +1965,9 @@ private:
     juce::File loadedFile;
     bool loadSucceeded = false;
     bool clipMode = false;
+    bool arrangementPlaybackWasActive=false;
+    int lastArrangementBar=-1;
+    std::array<bool,4> arrangementVideoPlaying{};
     juce::uint32 previewEndMs=0;
     double clipPreviewDuration=2.0;
     ClipAudioSource audioClipSource;
