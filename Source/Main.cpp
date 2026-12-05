@@ -3550,6 +3550,13 @@ private:
             if(outputWindow) outputWindow->clearPreparedClips();
             videoStatus.setText(juce::String::fromUTF8(u8"Vid\u00e9o introuvable : ")+videoPath,juce::dontSendNotification);
         }
+        auto extraVideoData=obj->getProperty("additionalVideoTracks");
+        if(extraVideoData.isArray() && videoView) {
+            for(int i=0;i<extraVideoData.size() && videoView->videoTrackCount()<4;++i) {
+                const juce::File extraFile(extraVideoData[i].toString());
+                if(extraFile.existsAsFile())videoView->addVideoTrack(extraFile);
+            }
+        }
         timeline.refreshHeight(); timelineViewport.setViewPosition(0,0);
         timeline.setDuration(state->duration>0.0?state->duration:60.0);timeline.repaint();refreshMidi();
         resetMarkerHistory();
