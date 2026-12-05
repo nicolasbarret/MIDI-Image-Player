@@ -1702,7 +1702,7 @@ public:
         auto track=std::make_unique<vlcplayer::VideoView>();
         if(!track->isAvailable()||!track->load(file))return false;
         addAndMakeVisible(*track);track->setOutputVisible(true);track->play();
-        additionalVideoTracks.push_back(std::move(track));additionalVideoFiles.push_back(file);resized();return true;
+        additionalVideoTracks.push_back(std::move(track));additionalVideoFiles.add(file);resized();return true;
     }
     juce::StringArray getAdditionalVideoTrackPaths() const { juce::StringArray paths; for(const auto& file:additionalVideoFiles)paths.add(file.getFullPathName()); return paths; }
     void clearAdditionalVideoTracks(){ for(auto& track:additionalVideoTracks){track->stop();removeChildComponent(track.get());} additionalVideoTracks.clear();additionalVideoFiles.clear();arrangementVideoPlaying.fill(false);resized(); }
