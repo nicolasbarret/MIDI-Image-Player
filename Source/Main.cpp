@@ -1869,14 +1869,25 @@ private:
     }
     void updateArrangementVideoPlayback()
     {
-        const bool transportActive=state->riffPlaying.load() && !state->riffPaused.load();
-        if(!transportActive) {
+        const bool transportPlaying=state->riffPlaying.load();
+        const bool transportPaused=state->riffPaused.load();
+        if(!transportPlaying) {
             if(arrangementPlaybackWasActive) {
                 sourceVideo.stop();
                 for(auto& track:additionalVideoTracks)track->stop();
                 arrangementVideoPlaying.fill(false);
                 arrangementPlaybackWasActive=false;
+                arrangementTransportPaused=false;
                 lastArrangementBar=-1;
+            }
+            return;
+        }
+        if(transportPaused) {
+            if(arrangementPlaybackWasActive && !arrangementTransportPaused) {
+                if(arrangementVideoPlaying[0])sourceVideo.pause();
+                for(size_t i=0;i<additionalVideoTracks.size() && i<3;++i)
+                    if(arrangementVideoPlaying[i+1])additionalVideoTracks[i]->pause();
+                arrangementTransportPaused=true;
             }
             return;
         }
@@ -1886,6 +1897,11 @@ private:
             arrangementVideoPlaying.fill(false);
             arrangementPlaybackWasActive=true;
             lastArrangementBar=-1;
+        } else if(arrangementTransportPaused) {
+            if(arrangementVideoPlaying[0])sourceVideo.play();
+            for(size_t i=0;i<additionalVideoTracks.size() && i<3;++i)
+                if(arrangementVideoPlaying[i+1])additionalVideoTracks[i]->play();
+            arrangementTransportPaused=false;
         }
         const int step=juce::jlimit(0,255,state->arrangementPositionStep.load());
         const int bar=step/16;
@@ -1966,6 +1982,7 @@ private:
     bool loadSucceeded = false;
     bool clipMode = false;
     bool arrangementPlaybackWasActive=false;
+    bool arrangementTransportPaused=false;
     int lastArrangementBar=-1;
     std::array<bool,4> arrangementVideoPlaying{};
     juce::uint32 previewEndMs=0;
