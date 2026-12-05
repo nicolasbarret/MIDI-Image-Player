@@ -124,7 +124,7 @@ struct VideoState {
     std::array<std::atomic<bool>, 4> trackMuted{};
     std::array<std::atomic<int>, 4> trackMuteCC{{-1,-1,-1,-1}};
     std::array<std::array<std::atomic<bool>,16>,4> arrangementBlocks{};
-    std::atomic<int> arrangementPositionStep{0}, arrangementLoopStart{0}, arrangementLoopEnd{0};
+    std::atomic<int> arrangementPositionStep{0}, arrangementLoopStart{0}, arrangementLoopEnd{16};
     std::atomic<bool> arrangementLoopEnabled{false};
     std::atomic<int> learnTrackMute{-1};
     std::atomic<bool> riffPlaying{false}, riffPaused{false};
@@ -2268,7 +2268,7 @@ private:
 };
 
 
-class ArrangementTimeline final : public juce::Component
+class ArrangementTimeline final : public juce::Component, private juce::Timer
 {
 public:
     std::function<void(int)> onOpenRiff;
@@ -2288,6 +2288,7 @@ public:
         loopButton.setClickingTogglesState(true);
         loopButton.onClick=[this]{loopEnabled=loopButton.getToggleState();state->arrangementLoopEnabled.store(loopEnabled);if(onChanged)onChanged();repaint();};
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        startTimerHz(30);
     }
     void paint(juce::Graphics& g) override
     {
@@ -2325,12 +2326,30 @@ public:
                 }
             }
         }
-        if(loopEnabled && loopEnd>loopStart){
-            const float x1=(float)gridX+loopStart*barW,x2=(float)gridX+loopEnd*barW;
+        const bool showLoop=state->arrangementLoopEnabled.load();
+        const int shownLoopStart=juce::jlimit(0,15,state->arrangementLoopStart.load());
+        const int shownLoopEnd=juce::jlimit(shownLoopStart+1,16,state->arrangementLoopEnd.load());
+        if(showLoop && shownLoopEnd>shownLoopStart){
+            const float x1=(float)gridX+shownLoopStart*barW,x2=(float)gridX+shownLoopEnd*barW;
             g.setColour(ReadableLookAndFeel::neon().withAlpha(0.13f));g.fillRect(x1,(float)top,x2-x1,(float)(4*rowH));
             g.setColour(ReadableLookAndFeel::neon());g.drawRect(x1,(float)top,x2-x1,(float)(4*rowH),1.5f);
         }
-        if(playing){g.setColour(ReadableLookAndFeel::neon());g.fillEllipse((float)getWidth()-18,8,8,8);}
+        const int position=juce::jlimit(0,255,state->arrangementPositionStep.load());
+        const float playX=(float)gridX+((float)position/16.0f)*barW;
+        if(state->riffPlaying.load()){
+            g.setColour(ReadableLookAndFeel::neon());
+            g.drawLine(playX,(float)top,playX,(float)(top+4*rowH),2.0f);
+            g.fillEllipse((float)getWidth()-18,8,8,8);
+        }
+    }
+    void timerCallback() override {
+        playing=state->riffPlaying.load() && !state->riffPaused.load();
+        paused=state->riffPaused.load();
+        loopEnabled=state->arrangementLoopEnabled.load();
+        loopButton.setToggleState(loopEnabled,juce::dontSendNotification);
+        loopStart=state->arrangementLoopStart.load();
+        loopEnd=state->arrangementLoopEnd.load();
+        repaint();
     }
     void resized() override
     {
@@ -3443,7 +3462,7 @@ private:
                 state->trackMuted[(size_t)track].store(obj->hasProperty("trackMuted"+juce::String(track+1)) && (bool)obj->getProperty("trackMuted"+juce::String(track+1)));
             }
             state->arrangementLoopStart.store(juce::jlimit(0,15,obj->hasProperty("loopStart")?(int)obj->getProperty("loopStart"):0));
-            state->arrangementLoopEnd.store(juce::jlimit(1,16,obj->hasProperty("loopEnd")?(int)obj->getProperty("loopEnd"):1));
+            state->arrangementLoopEnd.store(juce::jlimit(1,16,obj->hasProperty("loopEnd")?(int)obj->getProperty("loopEnd"):16));
             state->arrangementLoopEnabled.store(obj->hasProperty("loopEnabled") && (bool)obj->getProperty("loopEnabled"));
             state->riffPaused.store(false);state->riffPlaying.store(false);state->riffResetCounter.fetch_add(1);
         }
