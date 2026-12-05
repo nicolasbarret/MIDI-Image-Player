@@ -308,8 +308,7 @@ public:
         if(viewChanged)viewChanged();
     }
     void setEraseMode(bool enabled){eraseMode=enabled;setMouseCursor(enabled?juce::MouseCursor::CrosshairCursor:juce::MouseCursor::PointingHandCursor);repaint();}
-    void paint(juce::Graphics& g) override {
-        g.fillAll(ReadableLookAndFeel::background());
+    ~MarkerEditorContent() override { setLookAndFeel(nullptr); }\n    void paint(juce::Graphics& g) override {\n        g.fillAll(ReadableLookAndFeel::background());
         auto r=getLocalBounds().toFloat(); float left=78.0f, right=12.0f, top=25.0f;
         g.setColour(juce::Colour(0xffb8ffad)); g.setFont(ReadableLookAndFeel::uiFont(12.0f));
         g.drawText("Zoom x"+juce::String(zoom,1)+juce::String::fromUTF8(u8"   |   Molette : zoom   |   Maj + molette : d\u00e9placement"),48,2,(int)r.getWidth()-60,19,juce::Justification::centredLeft);
@@ -2482,7 +2481,7 @@ private:
 
 class MarkerEditorContent final : public juce::Component {
 public:
-    MarkerEditorContent(juce::ComboBox& videos, juce::Viewport& viewport, juce::Component& waveform,
+    MarkerEditorContent(juce::LookAndFeel& laf, juce::ComboBox& videos, juce::Viewport& viewport, juce::Component& waveform,
         juce::Component& add, juce::Component& erase, juce::Component& detect,
         juce::Component& mode, juce::Component& sensitivity, juce::Component& note,
         juce::Component& octave, juce::Component& duration, juce::Component& preload,
@@ -2494,8 +2493,7 @@ public:
           detectionSensitivity(sensitivity), noteChoice(note), octaveChoice(octave),
           clipDurationChoice(duration), preloadClip(preload), preloadAll(preloadAll),
           unloadAll(unload), clearAll(clear), undoMarkers(undo), redoMarkers(redo),
-          preloadProgress(progress), videoStatus(status) {
-        addAndMakeVisible(videoChoice);
+          preloadProgress(progress), videoStatus(status) {\n        setLookAndFeel(&laf);\n        addAndMakeVisible(videoChoice);
         const std::array<juce::Component*,18> children{{
             &timelineViewport,&pinnedWaveform,&addMarker,&eraseMarker,&autoMarker,
             &detectionMode,&detectionSensitivity,&noteChoice,&octaveChoice,&clipDurationChoice,
@@ -2793,7 +2791,7 @@ public:
                 const auto file=fc.getResult();
                 if(file.existsAsFile()&&!videoView->addVideoTrack(file))
                     juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,"Video","Impossible de charger cette piste video.");
-                else if(file.existsAsFile()){videoStatus.setText("Pistes video : "+juce::String(videoView->videoTrackCount()),juce::dontSendNotification);markProjectDirty();arrangementTimeline.repaint();}
+                else if(file.existsAsFile()){videoStatus.setText("Pistes video : "+juce::String(videoView->videoTrackCount()),juce::dontSendNotification);markProjectDirty();arrangementTimeline.repaint();if(markerEditorWindow)refreshMarkerVideoChoices();}
             });
         };
         play.setButtonText("PLAY");play.onClick=[this]{ensureOutputWindow();outputWindow->setVisible(true);outputWindow->toFront(true);auto result=outputWindow->playVideo();videoStatus.setText(result,juce::dontSendNotification);};
@@ -3034,13 +3032,13 @@ public:
         { const juce::ScopedLock sl(state->lock); state->octaveCount=count; }
         settings->setValue("octaveCount",count); settings->saveIfNeeded();
         rebuildNoteChoice();
-        timeline.refreshHeight(); timelineViewport.setViewPosition(0,0);
+        if(markerEditorWindow)refreshMarkerVideoChoices();\n        timeline.refreshHeight(); timelineViewport.setViewPosition(0,0);
         markProjectDirty(); updatePreloadSelectionText();
     }
     void openMarkerEditor() {
         if(!markerEditorWindow) {
             refreshMarkerVideoChoices();
-            auto* content=new MarkerEditorContent(markerVideoChoice,timelineViewport,pinnedWaveform,
+            auto* content=new MarkerEditorContent(readableLookAndFeel,markerVideoChoice,timelineViewport,pinnedWaveform,
                 addMarker,eraseMarker,autoMarkerButton,detectionMode,detectionSensitivity,noteChoice,
                 octaveChoice,clipDurationChoice,preloadClipButton,preloadAllButton,unloadAllButton,
                 clearAllMarkersButton,undoMarkersButton,redoMarkersButton,preloadProgressBar,videoStatus);
@@ -3072,7 +3070,7 @@ public:
     }
     void switchMarkerFile(const juce::File& selected) {
         if(!selected.existsAsFile())return;
-        if(!markerVideoFiles.contains(selected)) markerVideoFiles.add(selected);
+        if(!markerVideoFiles.contains(selected)) { markerVideoFiles.add(selected); markerVideoChoice.addItem("Vidéo "+juce::String(markerVideoFiles.size())+" : "+selected.getFileName(),markerVideoFiles.size()); }
         if(activeMarkerVideoPath.isEmpty()) activeMarkerVideoPath=state->file.getFullPathName();
         if(activeMarkerVideoPath.isNotEmpty()) markersByVideo[activeMarkerVideoPath]=snapshotMarkers();
         MarkerSnapshot next{};
