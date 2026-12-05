@@ -308,7 +308,6 @@ public:
         if(viewChanged)viewChanged();
     }
     void setEraseMode(bool enabled){eraseMode=enabled;setMouseCursor(enabled?juce::MouseCursor::CrosshairCursor:juce::MouseCursor::PointingHandCursor);repaint();}
-    ~MarkerEditorContent() override { setLookAndFeel(nullptr); }
     void paint(juce::Graphics& g) override {
         g.fillAll(ReadableLookAndFeel::background());
         auto r=getLocalBounds().toFloat(); float left=78.0f, right=12.0f, top=25.0f;
@@ -2483,6 +2482,7 @@ private:
 
 class MarkerEditorContent final : public juce::Component {
 public:
+    ~MarkerEditorContent() override { setLookAndFeel(nullptr); }
     MarkerEditorContent(juce::LookAndFeel& laf, juce::ComboBox& videos, juce::Viewport& viewport, juce::Component& waveform,
         juce::Component& add, juce::Component& erase, juce::Component& detect,
         juce::Component& mode, juce::Component& sensitivity, juce::Component& note,
