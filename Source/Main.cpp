@@ -1422,7 +1422,11 @@ public:
         }
         if (!wasPlaying || resetCounter != lastResetCounter)
         {
-            samplePosition = 0; nextStepSample = 0.0; stepIndex = 0;
+            samplePosition = 0; nextStepSample = 0.0;
+            const int loopStart = state->arrangementLoopEnabled.load()
+                ? juce::jlimit(0,15,state->arrangementLoopStart.load()) : 0;
+            stepIndex = loopStart * 16;
+            state->arrangementPositionStep.store(stepIndex);
             pendingReleases.clear(); lastResetCounter = resetCounter; wasPlaying = true;
         }
 
@@ -3411,7 +3415,7 @@ private:
     juce::var makeProjectData(){
         auto* obj=new juce::DynamicObject();juce::var root(obj);
         const juce::ScopedLock sl(state->lock);
-        obj->setProperty("formatVersion",3);
+        obj->setProperty("formatVersion",4);
         obj->setProperty("video",state->file.getFullPathName());
         juce::Array<juce::var> extraVideoPaths;
         if(videoView)for(const auto& path:videoView->getAdditionalVideoTrackPaths())extraVideoPaths.add(path);
