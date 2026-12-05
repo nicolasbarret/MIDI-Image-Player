@@ -1702,8 +1702,11 @@ public:
         auto track=std::make_unique<vlcplayer::VideoView>();
         if(!track->isAvailable()||!track->load(file))return false;
         addAndMakeVisible(*track);track->setOutputVisible(true);track->play();
-        additionalVideoTracks.push_back(std::move(track));resized();return true;
+        additionalVideoTracks.push_back(std::move(track));additionalVideoFiles.push_back(file);resized();return true;
     }
+    juce::StringArray getAdditionalVideoTrackPaths() const { juce::StringArray paths; for(const auto& file:additionalVideoFiles)paths.add(file.getFullPathName()); return paths; }
+    void clearAdditionalVideoTracks(){ for(auto& track:additionalVideoTracks){track->stop();removeChildComponent(track.get());} additionalVideoTracks.clear();additionalVideoFiles.clear();arrangementVideoPlaying.fill(false);resized(); }
+    void clearPrimaryVideo(){sourceVideo.stop();sourceVideo.unload();loadedFile={};loadSucceeded=false;}
     int videoTrackCount()const{return 1+(int)additionalVideoTracks.size();}
 
     void panic()
@@ -1977,6 +1980,7 @@ private:
     std::shared_ptr<VideoState> state;
     vlcplayer::VideoView sourceVideo;
     std::vector<std::unique_ptr<vlcplayer::VideoView>> additionalVideoTracks;
+    juce::Array<juce::File> additionalVideoFiles;
     ClipFramePlayer clipPlayer;
     juce::File loadedFile;
     bool loadSucceeded = false;
@@ -3409,6 +3413,9 @@ private:
         const juce::ScopedLock sl(state->lock);
         obj->setProperty("formatVersion",3);
         obj->setProperty("video",state->file.getFullPathName());
+        juce::Array<juce::var> extraVideoPaths;
+        if(videoView)for(const auto& path:videoView->getAdditionalVideoTrackPaths())extraVideoPaths.add(path);
+        obj->setProperty("additionalVideoTracks",extraVideoPaths);
         obj->setProperty("clipDuration", clipDuration);
         obj->setProperty("midiInput",settings->getValue("input"));
         obj->setProperty("midiOutput",settings->getValue("output"));
@@ -3535,6 +3542,7 @@ private:
         settings->setValue("input",obj->getProperty("midiInput").toString());settings->setValue("output",obj->getProperty("midiOutput").toString());
         settings->saveIfNeeded();currentProject=(file==recoveryProjectFile()?juce::File{}:file);projectDirty=false;
         auto videoFile=juce::File(videoPath);
+        if(videoView){videoView->clearAdditionalVideoTracks();videoView->clearPrimaryVideo();}
         if(videoFile.existsAsFile()) loadVideo(videoFile);
         else {
             {const juce::ScopedLock sl(state->lock);state->file=videoFile;}
@@ -3568,6 +3576,7 @@ private:
         saveMarkers();
         cancelPreload(juce::String::fromUTF8(u8"Nouveau projet. Aucun clip pr\\u00e9charg\\u00e9."));
         if(outputWindow){outputWindow->stopVideo();outputWindow->clearPreparedClips();}
+        if(videoView){videoView->clearAdditionalVideoTracks();videoView->clearPrimaryVideo();}
         timeline.setDuration(60.0);timeline.repaint();arrangementTimeline.repaint();currentProject={};projectDirty=true;
         videoStatus.setText("Nouveau projet",juce::dontSendNotification);writeRecoveryProject();
     }
