@@ -2710,7 +2710,7 @@ public:
                 const auto file=fc.getResult();
                 if(file.existsAsFile()&&!videoView->addVideoTrack(file))
                     juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,"Video","Impossible de charger cette piste video.");
-                else if(file.existsAsFile())videoStatus.setText("Pistes video : "+juce::String(videoView->videoTrackCount()),juce::dontSendNotification);
+                else if(file.existsAsFile()){videoStatus.setText("Pistes video : "+juce::String(videoView->videoTrackCount()),juce::dontSendNotification);markProjectDirty();arrangementTimeline.repaint();}
             });
         };
         play.setButtonText("PLAY");play.onClick=[this]{ensureOutputWindow();outputWindow->setVisible(true);outputWindow->toFront(true);auto result=outputWindow->playVideo();videoStatus.setText(result,juce::dontSendNotification);};
