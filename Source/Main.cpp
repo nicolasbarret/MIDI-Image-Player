@@ -1621,9 +1621,9 @@ public:
     juce::String play()
     {
         syncFile();
-        if (!loadedFile.existsAsFile())
+        if (!loadedFile.existsAsFile() && additionalVideoTracks.empty())
             return juce::String::fromUTF8(u8"Aucune vid\u00e9o charg\u00e9e.");
-        if (!sourceVideo.isAvailable())
+        if (loadedFile.existsAsFile() && !sourceVideo.isAvailable())
             return sourceVideo.errorMessage();
 
         clipPlayer.stop();
@@ -1651,6 +1651,12 @@ public:
     }
     bool addVideoTrack(const juce::File& file){
         if(!file.existsAsFile())return false;
+        if(!loadedFile.existsAsFile()){
+            {const juce::ScopedLock sl(state->lock);state->file=file;}
+            syncFile();
+            sourceVideo.play();
+            return sourceVideo.isAvailable();
+        }
         auto track=std::make_unique<vlcplayer::VideoView>();
         if(!track->isAvailable()||!track->load(file))return false;
         addAndMakeVisible(*track);track->setOutputVisible(true);track->play();
