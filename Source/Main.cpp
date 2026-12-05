@@ -288,7 +288,7 @@ public:
         g.fillAll(ReadableLookAndFeel::background());
         auto r=getLocalBounds().toFloat(); float left=78.0f, right=12.0f, top=25.0f;
         g.setColour(juce::Colour(0xffb8ffad)); g.setFont(ReadableLookAndFeel::uiFont(12.0f));
-        g.drawText("Zoom x"+juce::String(zoom,1)+u8"   |   Molette : zoom   |   Maj + molette : d\u00e9placement",48,2,(int)r.getWidth()-60,19,juce::Justification::centredLeft);
+        g.drawText("Zoom x"+juce::String(zoom,1)+juce::String::fromUTF8(u8"   |   Molette : zoom   |   Maj + molette : d\u00e9placement"),48,2,(int)r.getWidth()-60,19,juce::Justification::centredLeft);
         const float trackArea=r.getHeight()-top-87.0f;
         int activeNotes=1;
         { const juce::ScopedLock sl(state->lock); activeNotes=state->octaveCount*PitchCount; }
@@ -1048,7 +1048,7 @@ struct ClipPreloadFeedback
     double progress = 0.0;
     bool running = false;
     int noteIndex = -1;
-    juce::String message = u8"S\u00e9lectionne une note et clique sur Pr\u00e9charger.";
+    juce::String message = juce::String::fromUTF8(u8"S\u00e9lectionne une note et clique sur Pr\u00e9charger.");
 };
 
 class ClipPreloadJob final : public juce::ThreadPoolJob
@@ -1092,9 +1092,9 @@ public:
         auto ffmpeg = appFolder.getChildFile("ffmpeg.exe");
 
         if (!source.existsAsFile())
-            message = u8"Impossible de pr\u00e9charger : vid\u00e9o source introuvable.";
+            message = juce::String::fromUTF8(u8"Impossible de pr\u00e9charger : vid\u00e9o source introuvable.");
         else if (!ffmpeg.existsAsFile())
-            message = u8"Impossible de pr\u00e9charger : ffmpeg.exe absent du dossier du logiciel.";
+            message = juce::String::fromUTF8(u8"Impossible de pr\u00e9charger : ffmpeg.exe absent du dossier du logiciel.");
         else
         {
             auto cacheRoot = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
@@ -1122,7 +1122,7 @@ public:
                 noteFolder.deleteRecursively();
                 noteFolder.createDirectory();
 
-                setFeedback(0.01, "Extraction " + noteName + u8" : pr\u00e9paration du clip...");
+                setFeedback(0.01, "Extraction " + noteName + juce::String::fromUTF8(u8" : pr\u00e9paration du clip..."));
                 auto outputPattern = noteFolder.getChildFile("frame_%05d.jpg");
                 juce::StringArray args;
                 args.add(ffmpeg.getFullPathName());
@@ -1143,7 +1143,7 @@ public:
                 juce::ChildProcess process;
                 if (!process.start(args))
                 {
-                    message = u8"FFmpeg n'a pas pu d\u00e9marrer pour " + noteName + ".";
+                    message = juce::String::fromUTF8(u8"FFmpeg n'a pas pu d\u00e9marrer pour ") + noteName + ".";
                 }
                 else
                 {
@@ -1191,7 +1191,7 @@ public:
                 if (total == 0)
                 {
                     message = "Aucune image extraite pour " + noteName
-                            + u8". V\u00e9rifie le format de la vid\u00e9o et le marqueur.";
+                            + juce::String::fromUTF8(u8". V\u00e9rifie le format de la vid\u00e9o et le marqueur.");
                 }
                 else
                 {
@@ -1258,14 +1258,14 @@ public:
                         completeFlag.replaceWithText("ready");
                         success = true;
                         message = noteName + " : " + juce::String(markerStart, 3)
-                                + u8" s \u2192 " + juce::String(markerStart + clipDuration, 3)
-                                + u8" s pr\u00e9charg\u00e9es. " + juce::String((int) prepared.frames.size())
+                                + juce::String::fromUTF8(u8" s \u2192 ") + juce::String(markerStart + clipDuration, 3)
+                                + juce::String::fromUTF8(u8" s pr\u00e9charg\u00e9es. ") + juce::String((int) prepared.frames.size())
                                 + " images et " + (prepared.audio ? "audio" : "aucun son")
                                 + " en RAM.";
                     }
                     else
                     {
-                        message = "Les images du clip " + noteName + u8" n'ont pas pu \u00eatre d\u00e9cod\u00e9es.";
+                        message = "Les images du clip " + noteName + juce::String::fromUTF8(u8" n'ont pas pu \u00eatre d\u00e9cod\u00e9es.");
                     }
                 }
             }
@@ -1613,7 +1613,7 @@ public:
     {
         syncFile();
         if (!loadedFile.existsAsFile())
-            return u8"Aucune vid\u00e9o charg\u00e9e.";
+            return juce::String::fromUTF8(u8"Aucune vid\u00e9o charg\u00e9e.");
         if (!sourceVideo.isAvailable())
             return sourceVideo.errorMessage();
 
@@ -1689,8 +1689,8 @@ public:
     juce::String diagnostic() const
     {
         if (clipMode)
-            return clipPlayer.isPlaying() ? u8"Clip MIDI en lecture (images en m\u00e9moire)."
-                                          : u8"Clip MIDI pr\u00eat.";
+            return clipPlayer.isPlaying() ? juce::String::fromUTF8(u8"Clip MIDI en lecture (images en m\u00e9moire).")
+                                          : juce::String::fromUTF8(u8"Clip MIDI pr\u00eat.");
         return sourceVideo.playbackDiagnostic();
     }
 
@@ -1950,7 +1950,7 @@ public:
         addAndMakeVisible(lengthBox);
         grid.onChanged = [this] { if (onChanged) onChanged(); };
         playButton.setButtonText("Lire");
-        stopButton.setButtonText(u8"Arr\u00eater");
+        stopButton.setButtonText(juce::String::fromUTF8(u8"Arr\u00eater"));
         clearButton.setButtonText("Effacer le motif");
         playButton.onClick = [this] { state->riffResetCounter.fetch_add(1); state->riffPlaying.store(true); };
         stopButton.onClick = [this] { state->riffPlaying.store(false); };
@@ -2022,7 +2022,7 @@ class RiffSequencerWindow final : public juce::DocumentWindow
 {
 public:
     RiffSequencerWindow(std::shared_ptr<VideoState> state, std::function<void()> changed)
-        : juce::DocumentWindow(u8"MIDI Player | S\u00e9quenceur de riffs", juce::Colour(0xff050705), allButtons)
+        : juce::DocumentWindow(juce::String::fromUTF8(u8"MIDI Player | S\u00e9quenceur de riffs"), juce::Colour(0xff050705), allButtons)
     {
         setUsingNativeTitleBar(true);
         setResizable(true, true);
@@ -2105,7 +2105,7 @@ public:
         g.setColour(ReadableLookAndFeel::neon().withAlpha(0.65f));
         g.drawFittedText("EFFETS AUDIO", 18, 12, getWidth()-36, 28, juce::Justification::centredLeft, 1);
         g.setColour(ReadableLookAndFeel::white().withAlpha(0.55f));
-        g.drawFittedText(u8"Chaque effet peut \u00eatre activ\u00e9 et dos\u00e9 ind\u00e9pendamment.", 18, 42,
+        g.drawFittedText(juce::String::fromUTF8(u8"Chaque effet peut \u00eatre activ\u00e9 et dos\u00e9 ind\u00e9pendamment."), 18, 42,
                          getWidth()-36, 22, juce::Justification::centredLeft, 1);
     }
     void resized() override
@@ -2211,7 +2211,7 @@ public:
         clipDuration = juce::jlimit(0.2, 8.0, settings->getDoubleValue("clipDuration", 2.0));
         for(int i=0;i<MaxNotes;++i){auto key="markers"+juce::String(i);state->markers[(size_t)i]=parseMarkers(settings->getValue(key));}
         state->octaveCount=juce::jlimit(1,MaxOctaves,settings->getIntValue("octaveCount",1));
-        timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(pinnedWaveform); addAndMakeVisible(timelineViewport); addAndMakeVisible(*videoView); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText(u8"Aucune vid\u00e9o charg\u00e9e",juce::dontSendNotification);
+        timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(pinnedWaveform); addAndMakeVisible(timelineViewport); addAndMakeVisible(*videoView); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText(juce::String::fromUTF8(u8"Aucune vid\u00e9o charg\u00e9e"),juce::dontSendNotification);
         ReadableLookAndFeel::selectedFontName()=settings->getValue("uiFont","Tahoma");
         setLookAndFeel(&readableLookAndFeel);
         addKeyListener(this);
@@ -2219,12 +2219,12 @@ public:
         addAndMakeVisible(fileMenuButton);addAndMakeVisible(effectsMenuButton);addAndMakeVisible(settingsMenuButton);addAndMakeVisible(volumeLabel);addAndMakeVisible(volumeSlider);
          addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);addAndMakeVisible(effectsButton);addAndMakeVisible(appearanceBackground);addAndMakeVisible(appearanceAccent);addAndMakeVisible(pcKeyboardButton);addAndMakeVisible(pcOctaveChoice);
          newProject.setVisible(false);openProject.setVisible(false);saveProject.setVisible(false);saveAsProject.setVisible(false);riffButton.setVisible(false);effectsButton.setVisible(false);appearanceBackground.setVisible(false);appearanceAccent.setVisible(false);pcKeyboardButton.setVisible(false);pcOctaveChoice.setVisible(false);
-        addAndMakeVisible(videoModeButton);videoModeButton.setButtonText(u8"D\u00e9tacher la vid\u00e9o");videoModeButton.onClick=[this]{toggleVideoMode();};addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
-        fileMenuButton.setButtonText("Fichier");effectsMenuButton.setButtonText("Effets");settingsMenuButton.setButtonText(u8"Param\u00e8tres");
+        addAndMakeVisible(videoModeButton);videoModeButton.setButtonText(juce::String::fromUTF8(u8"D\u00e9tacher la vid\u00e9o"));videoModeButton.onClick=[this]{toggleVideoMode();};addAndMakeVisible(openVideo);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
+        fileMenuButton.setButtonText("Fichier");effectsMenuButton.setButtonText("Effets");settingsMenuButton.setButtonText(juce::String::fromUTF8(u8"Param\u00e8tres"));
          auto showPopup=[this](juce::TextButton& anchor,juce::PopupMenu menu,std::function<void(int)> callback){menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),[callback](int result){if(callback)callback(result);});};
          fileMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,"Nouveau projet");menu.addItem(2,"Ouvrir un projet...");menu.addSeparator();menu.addItem(3,"Enregistrer");menu.addItem(4,"Enregistrer sous...");showPopup(fileMenuButton,std::move(menu),[this](int id){if(id==1)newProjectAction();else if(id==2)chooseProjectToOpen();else if(id==3)saveProjectAction();else if(id==4)chooseProjectToSave();});};
-         effectsMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,u8"S\u00e9quenceur de riffs");menu.addItem(2,u8"Effets audio et vid\u00e9o");showPopup(effectsMenuButton,std::move(menu),[this](int id){if(id==1){if(!riffWindow)riffWindow=std::make_unique<RiffSequencerWindow>(state,[this]{markProjectDirty();});riffWindow->syncControls();riffWindow->setVisible(true);riffWindow->toFront(true);}else if(id==2){if(!effectsWindow)effectsWindow=std::make_unique<EffectsWindow>(reverbName,reverbAmountSlider,reverbSizeSlider,reverbStyleBox,reverbLearn,stutterName,stutterAmountSlider,stutterLearn,bpmBox,divisionBox,reverbEnabledButton,delayEnabledButton,delayAmountSlider,chorusEnabledButton,chorusAmountSlider,flangerEnabledButton,flangerAmountSlider);effectsWindow->setVisible(true);effectsWindow->toFront(true);}});};
-         settingsMenuButton.onClick=[this,showPopup]{juce::PopupMenu backgrounds,accents,fonts,menu;const char* bgNames[]={"Noir","Anthracite","Bleu nuit","Vert sombre","Prune","Bordeaux","Marine","Ardoise","Brun profond","Gris graphite"};const char* acNames[]={"Vert","Bleu","Violet","Orange","Rouge","Blanc","Cyan","Rose","Jaune","Turquoise","Magenta","Vert citron"};const char* fontNames[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};for(int i=0;i<10;++i)backgrounds.addItem(100+i,bgNames[i],true,appearanceBackground.getSelectedId()==i+1);for(int i=0;i<12;++i)accents.addItem(200+i,acNames[i],true,appearanceAccent.getSelectedId()==i+1);for(int i=0;i<20;++i)fonts.addItem(500+i,fontNames[i],true,ReadableLookAndFeel::selectedFontName()==fontNames[i]);menu.addSubMenu("Couleur du fond",backgrounds);menu.addSubMenu("Couleur des traits",accents);menu.addSubMenu(u8"Police d'\u00e9criture",fonts);juce::PopupMenu pcOctaves;for(int octave=1;octave<=6;++octave)pcOctaves.addItem(400+octave,"Do"+juce::String(octave),true,pcOctaveChoice.getSelectedId()==octave);menu.addSeparator();menu.addSubMenu("Octave du clavier PC",pcOctaves);menu.addItem(300,u8"Clavier PC activ\u00e9",true,pcKeyboardButton.getToggleState());menu.addSeparator();menu.addItem(301,"Diagnostic encodage Windows / JUCE...");showPopup(settingsMenuButton,std::move(menu),[this](int id){if(id>=100&&id<110)appearanceBackground.setSelectedId(id-99);else if(id>=200&&id<212)appearanceAccent.setSelectedId(id-199);else if(id>=500&&id<520){const char* names[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};ReadableLookAndFeel::selectedFontName()=names[id-500];settings->setValue("uiFont",ReadableLookAndFeel::selectedFontName());settings->saveIfNeeded();repaint();for(auto* c:getChildren())c->repaint();timeline.repaint();pinnedWaveform.repaint();}else if(id>=401&&id<=406)pcOctaveChoice.setSelectedId(id-400);else if(id==300)pcKeyboardButton.triggerClick();else if(id==301){if(!encodingDiagnosticWindow){encodingDiagnosticWindow=std::make_unique<juce::DocumentWindow>("Diagnostic encodage",juce::Colour(0xff202020),juce::DocumentWindow::closeButton);encodingDiagnosticWindow->setUsingNativeTitleBar(true);encodingDiagnosticWindow->setContentOwned(new EncodingDiagnosticComponent(),true);encodingDiagnosticWindow->setResizable(false,false);encodingDiagnosticWindow->centreWithSize(620,310);encodingDiagnosticWindow->setVisible(true);}encodingDiagnosticWindow->toFront(true);}});};
+         effectsMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,juce::String::fromUTF8(u8"S\u00e9quenceur de riffs"));menu.addItem(2,juce::String::fromUTF8(u8"Effets audio et vid\u00e9o"));showPopup(effectsMenuButton,std::move(menu),[this](int id){if(id==1){if(!riffWindow)riffWindow=std::make_unique<RiffSequencerWindow>(state,[this]{markProjectDirty();});riffWindow->syncControls();riffWindow->setVisible(true);riffWindow->toFront(true);}else if(id==2){if(!effectsWindow)effectsWindow=std::make_unique<EffectsWindow>(reverbName,reverbAmountSlider,reverbSizeSlider,reverbStyleBox,reverbLearn,stutterName,stutterAmountSlider,stutterLearn,bpmBox,divisionBox,reverbEnabledButton,delayEnabledButton,delayAmountSlider,chorusEnabledButton,chorusAmountSlider,flangerEnabledButton,flangerAmountSlider);effectsWindow->setVisible(true);effectsWindow->toFront(true);}});};
+         settingsMenuButton.onClick=[this,showPopup]{juce::PopupMenu backgrounds,accents,fonts,menu;const char* bgNames[]={"Noir","Anthracite","Bleu nuit","Vert sombre","Prune","Bordeaux","Marine","Ardoise","Brun profond","Gris graphite"};const char* acNames[]={"Vert","Bleu","Violet","Orange","Rouge","Blanc","Cyan","Rose","Jaune","Turquoise","Magenta","Vert citron"};const char* fontNames[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};for(int i=0;i<10;++i)backgrounds.addItem(100+i,bgNames[i],true,appearanceBackground.getSelectedId()==i+1);for(int i=0;i<12;++i)accents.addItem(200+i,acNames[i],true,appearanceAccent.getSelectedId()==i+1);for(int i=0;i<20;++i)fonts.addItem(500+i,fontNames[i],true,ReadableLookAndFeel::selectedFontName()==fontNames[i]);menu.addSubMenu("Couleur du fond",backgrounds);menu.addSubMenu("Couleur des traits",accents);menu.addSubMenu(juce::String::fromUTF8(u8"Police d'\u00e9criture"),fonts);juce::PopupMenu pcOctaves;for(int octave=1;octave<=6;++octave)pcOctaves.addItem(400+octave,"Do"+juce::String(octave),true,pcOctaveChoice.getSelectedId()==octave);menu.addSeparator();menu.addSubMenu("Octave du clavier PC",pcOctaves);menu.addItem(300,juce::String::fromUTF8(u8"Clavier PC activ\u00e9"),true,pcKeyboardButton.getToggleState());menu.addSeparator();menu.addItem(301,"Diagnostic encodage Windows / JUCE...");showPopup(settingsMenuButton,std::move(menu),[this](int id){if(id>=100&&id<110)appearanceBackground.setSelectedId(id-99);else if(id>=200&&id<212)appearanceAccent.setSelectedId(id-199);else if(id>=500&&id<520){const char* names[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};ReadableLookAndFeel::selectedFontName()=names[id-500];settings->setValue("uiFont",ReadableLookAndFeel::selectedFontName());settings->saveIfNeeded();repaint();for(auto* c:getChildren())c->repaint();timeline.repaint();pinnedWaveform.repaint();}else if(id>=401&&id<=406)pcOctaveChoice.setSelectedId(id-400);else if(id==300)pcKeyboardButton.triggerClick();else if(id==301){if(!encodingDiagnosticWindow){encodingDiagnosticWindow=std::make_unique<juce::DocumentWindow>("Diagnostic encodage",juce::Colour(0xff202020),juce::DocumentWindow::closeButton);encodingDiagnosticWindow->setUsingNativeTitleBar(true);encodingDiagnosticWindow->setContentOwned(new EncodingDiagnosticComponent(),true);encodingDiagnosticWindow->setResizable(false,false);encodingDiagnosticWindow->centreWithSize(620,310);encodingDiagnosticWindow->setVisible(true);}encodingDiagnosticWindow->toFront(true);}});};
          volumeLabel.setText("Volume",juce::dontSendNotification);volumeSlider.setRange(0.0,200.0,1.0);volumeSlider.setTextBoxStyle(juce::Slider::TextBoxRight,false,54,22);volumeSlider.setTextValueSuffix(" %");volumeSlider.setValue(settings->getDoubleValue("masterVolume",100.0),juce::dontSendNotification);state->masterVolume.store((float)(volumeSlider.getValue()/100.0));volumeSlider.onValueChange=[this]{state->masterVolume.store((float)(volumeSlider.getValue()/100.0));settings->setValue("masterVolume",volumeSlider.getValue());settings->saveIfNeeded();};
          newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
         openProject.setButtonText("Ouvrir projet");openProject.onClick=[this]{chooseProjectToOpen();};
@@ -2259,7 +2259,7 @@ public:
         appearanceAccent.onChange=[this]{applyAppearance();};
         pcKeyboardButton.setButtonText("Clavier PC : OFF");
         pcKeyboardButton.setClickingTogglesState(true);
-        pcKeyboardButton.setTooltip(u8"Active le clavier du PC comme clavier MIDI. AZERTY : Q Z S E D F T G Y H U J pour une octave chromatique. Plusieurs touches peuvent \u00eatre tenues ensemble.");
+        pcKeyboardButton.setTooltip(juce::String::fromUTF8(u8"Active le clavier du PC comme clavier MIDI. AZERTY : Q Z S E D F T G Y H U J pour une octave chromatique. Plusieurs touches peuvent \u00eatre tenues ensemble."));
         pcKeyboardButton.onClick=[this]{
             const bool enabled=pcKeyboardButton.getToggleState();
             pcKeyboardButton.setButtonText(enabled?"Clavier PC : ON":"Clavier PC : OFF");
@@ -2277,7 +2277,7 @@ public:
             effectsWindow->setVisible(true);
             effectsWindow->toFront(true);
         };
-        riffButton.setButtonText(u8"S\u00e9quenceur de riffs");
+        riffButton.setButtonText(juce::String::fromUTF8(u8"S\u00e9quenceur de riffs"));
         riffButton.onClick=[this]{
             if(!riffWindow) riffWindow=std::make_unique<RiffSequencerWindow>(state,[this]{markProjectDirty();});
             riffWindow->syncControls();
@@ -2301,10 +2301,10 @@ public:
         
         
         
-        reverbName.setText(u8"R\u00c9VERB",juce::dontSendNotification);
-         reverbEnabledButton.setButtonText(u8"Activer la r\u00e9verb\u00e9ration");
-         delayEnabledButton.setButtonText(u8"Delay | r\u00e9p\u00e9tition");
-         chorusEnabledButton.setButtonText(u8"Chorus | \u00e9paississement");
+        reverbName.setText(juce::String::fromUTF8(u8"R\u00c9VERB"),juce::dontSendNotification);
+         reverbEnabledButton.setButtonText(juce::String::fromUTF8(u8"Activer la r\u00e9verb\u00e9ration"));
+         delayEnabledButton.setButtonText(juce::String::fromUTF8(u8"Delay | r\u00e9p\u00e9tition"));
+         chorusEnabledButton.setButtonText(juce::String::fromUTF8(u8"Chorus | \u00e9paississement"));
          flangerEnabledButton.setButtonText("Flanger | balayage");
          reverbEnabledButton.setToggleState(settings->getBoolValue("reverbEnabled",false),juce::dontSendNotification);
          delayEnabledButton.setToggleState(settings->getBoolValue("delayEnabled",false),juce::dontSendNotification);
@@ -2342,7 +2342,7 @@ public:
         reverbStyleBox.addItem("Room",1); reverbStyleBox.addItem("Hall",2); reverbStyleBox.addItem("Space",3); reverbStyleBox.setSelectedId(settings->getIntValue("reverbStyle",1),juce::dontSendNotification); state->reverbStyle.store(reverbStyleBox.getSelectedId()-1);
         stutterName.setText("VOLUME RYTHMIQUE",juce::dontSendNotification);
         reverbLearn.setButtonText("Apprendre MIDI"); stutterLearn.setButtonText("Apprendre MIDI");
-        for(auto* b:{&reverbLearn,&stutterLearn}) b->setTooltip(u8"Clic gauche : apprendre un potentiom\u00e8tre. Clic droit : d\u00e9sassigner.");
+        for(auto* b:{&reverbLearn,&stutterLearn}) b->setTooltip(juce::String::fromUTF8(u8"Clic gauche : apprendre un potentiom\u00e8tre. Clic droit : d\u00e9sassigner."));
         reverbAmountSlider.setRange(0.0,1.0,0.01); stutterAmountSlider.setRange(0.0,1.0,0.01);
         reverbAmountSlider.setTextBoxStyle(juce::Slider::TextBoxRight,false,42,18);
         stutterAmountSlider.setTextBoxStyle(juce::Slider::TextBoxRight,false,42,18);
@@ -2368,18 +2368,18 @@ public:
         stutterAmountSlider.onValueChange=[this]{state->stutterAmount.store((float)stutterAmountSlider.getValue());settings->setValue("stutterAmount",stutterAmountSlider.getValue());settings->saveIfNeeded();};
         bpmBox.onChange=[this]{int v=bpmBox.getSelectedId();if(v<=0)v=bpmBox.getText().retainCharacters("0123456789").getIntValue();v=juce::jlimit(40,240,v);state->bpm.store((float)v);settings->setValue("audioBpm",v);settings->saveIfNeeded();};
         divisionBox.onChange=[this]{int v=divisionBox.getSelectedId();if(v>0){state->beatDivision.store(v);settings->setValue("beatDivision",v);settings->saveIfNeeded();}};
-        reverbLearn.onClick=[this]{const juce::ScopedLock sl(state->lock);state->learnAudioEffect=0;videoStatus.setText(u8"Tourne le potentiom\u00e8tre pour doser la r\u00e9verb\u00e9ration.",juce::dontSendNotification);};
-        stutterLearn.onClick=[this]{const juce::ScopedLock sl(state->lock);state->learnAudioEffect=1;videoStatus.setText(u8"Tourne le potentiom\u00e8tre pour doser l'effet rythmique.",juce::dontSendNotification);};
-        reverbLearn.rightClicked=[this]{state->reverbCC.store(-1);{const juce::ScopedLock sl(state->lock);if(state->learnAudioEffect==0)state->learnAudioEffect=-1;}settings->setValue("reverbCC",-1);settings->saveIfNeeded();videoStatus.setText(u8"MIDI r\u00e9verb\u00e9ration d\u00e9sassign\u00e9.",juce::dontSendNotification);};
-        stutterLearn.rightClicked=[this]{state->stutterCC.store(-1);{const juce::ScopedLock sl(state->lock);if(state->learnAudioEffect==1)state->learnAudioEffect=-1;}settings->setValue("stutterCC",-1);settings->saveIfNeeded();videoStatus.setText(u8"MIDI GrossBeat d\u00e9sassign\u00e9.",juce::dontSendNotification);};
+        reverbLearn.onClick=[this]{const juce::ScopedLock sl(state->lock);state->learnAudioEffect=0;videoStatus.setText(juce::String::fromUTF8(u8"Tourne le potentiom\u00e8tre pour doser la r\u00e9verb\u00e9ration."),juce::dontSendNotification);};
+        stutterLearn.onClick=[this]{const juce::ScopedLock sl(state->lock);state->learnAudioEffect=1;videoStatus.setText(juce::String::fromUTF8(u8"Tourne le potentiom\u00e8tre pour doser l'effet rythmique."),juce::dontSendNotification);};
+        reverbLearn.rightClicked=[this]{state->reverbCC.store(-1);{const juce::ScopedLock sl(state->lock);if(state->learnAudioEffect==0)state->learnAudioEffect=-1;}settings->setValue("reverbCC",-1);settings->saveIfNeeded();videoStatus.setText(juce::String::fromUTF8(u8"MIDI r\u00e9verb\u00e9ration d\u00e9sassign\u00e9."),juce::dontSendNotification);};
+        stutterLearn.rightClicked=[this]{state->stutterCC.store(-1);{const juce::ScopedLock sl(state->lock);if(state->learnAudioEffect==1)state->learnAudioEffect=-1;}settings->setValue("stutterCC",-1);settings->saveIfNeeded();videoStatus.setText(juce::String::fromUTF8(u8"MIDI GrossBeat d\u00e9sassign\u00e9."),juce::dontSendNotification);};
         reverbName.setColour(juce::Label::textColourId,juce::Colour(0xffd8ffd1));
         stutterName.setColour(juce::Label::textColourId,juce::Colour(0xffd8ffd1));
         for(int i=0;i<EffectCount;++i)
             state->effectCC[(size_t)i] = settings->getIntValue("effectCC"+juce::String(SavedEffectIds[(size_t)i]),-1);
         static const char* effectNames[EffectCount] = {
             "Noir et blanc","Glitch visuel","Pixelisation","Stutter",
-            u8"D\u00e9calage RGB","VHS / Scanlines","Changement de teinte","Rotation",
-            "Miroir",u8"\u00c9cho vid\u00e9o","Zoom","Stutter chaotique"
+            juce::String::fromUTF8(u8"D\u00e9calage RGB"),"VHS / Scanlines","Changement de teinte","Rotation",
+            "Miroir",juce::String::fromUTF8(u8"\u00c9cho vid\u00e9o"),"Zoom","Stutter chaotique"
         };
         for(int i=0;i<EffectCount;++i) {
             addAndMakeVisible(effectNameLabels[(size_t)i]);
@@ -2390,13 +2390,13 @@ public:
             effectLearnButtons[(size_t)i].onClick=[this,i] {
                 {const juce::ScopedLock sl(state->lock);state->learnEffect=i;}
                 updateEffectControlText();
-                videoStatus.setText(u8"Tourne le potentiom\u00e8tre pour l'associer. Clic droit : d\u00e9sassigner.",juce::dontSendNotification);
+                videoStatus.setText(juce::String::fromUTF8(u8"Tourne le potentiom\u00e8tre pour l'associer. Clic droit : d\u00e9sassigner."),juce::dontSendNotification);
             };
-            effectLearnButtons[(size_t)i].setTooltip(u8"Clic gauche : apprendre un potentiom\u00e8tre MIDI. Clic droit : supprimer l'assignation.");
+            effectLearnButtons[(size_t)i].setTooltip(juce::String::fromUTF8(u8"Clic gauche : apprendre un potentiom\u00e8tre MIDI. Clic droit : supprimer l'assignation."));
             effectLearnButtons[(size_t)i].rightClicked=[this,i] {
                 {const juce::ScopedLock sl(state->lock);state->effectCC[(size_t)i]=-1;state->effectValues[(size_t)i]=0.0f;if(state->learnEffect==i)state->learnEffect=-1;}
                 settings->setValue("effectCC"+juce::String(SavedEffectIds[(size_t)i]),-1);settings->saveIfNeeded();
-                updateEffectControlText();videoStatus.setText(u8"Assignation MIDI supprim\u00e9e pour cet effet.",juce::dontSendNotification);
+                updateEffectControlText();videoStatus.setText(juce::String::fromUTF8(u8"Assignation MIDI supprim\u00e9e pour cet effet."),juce::dontSendNotification);
             };
         }
         updateEffectControlText();
@@ -2421,30 +2421,30 @@ public:
         videoFadeDurationChoice.onChange=[this]{const int ms=videoFadeDurationChoice.getSelectedId();{const juce::ScopedLock sl(state->lock);state->fadeVideoDurationMs=ms;}settings->setValue("fadeVideoDurationMs",ms);settings->saveIfNeeded();};
         audioFadeDurationChoice.onChange=[this]{const int ms=audioFadeDurationChoice.getSelectedId();{const juce::ScopedLock sl(state->lock);state->fadeAudioDurationMs=ms;}settings->setValue("fadeAudioDurationMs",ms);settings->saveIfNeeded();};
         auto updateReleaseButtons=[this] {
-            videoReleaseButton.setButtonText(state->fadeVideoOnNoteOff?u8"Vid\u00e9o : fondu activ\u00e9":u8"Vid\u00e9o : arr\u00eat net");
-            audioReleaseButton.setButtonText(state->fadeAudioOnNoteOff?u8"Audio : fondu activ\u00e9":u8"Audio : arr\u00eat net");
+            videoReleaseButton.setButtonText(state->fadeVideoOnNoteOff?juce::String::fromUTF8(u8"Vid\u00e9o : fondu activ\u00e9"):juce::String::fromUTF8(u8"Vid\u00e9o : arr\u00eat net"));
+            audioReleaseButton.setButtonText(state->fadeAudioOnNoteOff?juce::String::fromUTF8(u8"Audio : fondu activ\u00e9"):juce::String::fromUTF8(u8"Audio : arr\u00eat net"));
         };
         updateReleaseButtons();
         videoReleaseButton.onClick=[this,updateReleaseButtons]{{const juce::ScopedLock sl(state->lock);state->fadeVideoOnNoteOff=!state->fadeVideoOnNoteOff;}settings->setValue("fadeVideoOnNoteOff",state->fadeVideoOnNoteOff);settings->saveIfNeeded();updateReleaseButtons();};
         audioReleaseButton.onClick=[this,updateReleaseButtons]{{const juce::ScopedLock sl(state->lock);state->fadeAudioOnNoteOff=!state->fadeAudioOnNoteOff;}settings->setValue("fadeAudioOnNoteOff",state->fadeAudioOnNoteOff);settings->saveIfNeeded();updateReleaseButtons();};
-         localMuteButton.setButtonText(u8"Mute audio d\u00e9sactiv\u00e9");localMuteButton.setClickingTogglesState(true);
-        localMuteButton.onClick=[this]{const bool muted=localMuteButton.getToggleState();localMuteButton.setButtonText(muted?u8"Mute audio activ\u00e9":u8"Mute audio d\u00e9sactiv\u00e9");if(outputWindow)outputWindow->setOutputMuted(muted);};
-        openVideo.setButtonText(u8"Ouvrir une vid\u00e9o");openVideo.onClick=[this]{chooseVideo();};
+         localMuteButton.setButtonText(juce::String::fromUTF8(u8"Mute audio d\u00e9sactiv\u00e9"));localMuteButton.setClickingTogglesState(true);
+        localMuteButton.onClick=[this]{const bool muted=localMuteButton.getToggleState();localMuteButton.setButtonText(muted?juce::String::fromUTF8(u8"Mute audio activ\u00e9"):juce::String::fromUTF8(u8"Mute audio d\u00e9sactiv\u00e9"));if(outputWindow)outputWindow->setOutputMuted(muted);};
+        openVideo.setButtonText(juce::String::fromUTF8(u8"Ouvrir une vid\u00e9o"));openVideo.onClick=[this]{chooseVideo();};
         play.setButtonText("PLAY");play.onClick=[this]{ensureOutputWindow();outputWindow->setVisible(true);outputWindow->toFront(true);auto result=outputWindow->playVideo();videoStatus.setText(result,juce::dontSendNotification);};
          pause.setButtonText("PAUSE");pause.onClick=[this]{if(outputWindow){outputWindow->pauseVideo();videoStatus.setText("Lecture en pause",juce::dontSendNotification);}};
-         stop.setButtonText("STOP");stop.onClick=[this]{if(outputWindow){outputWindow->stopVideo();videoStatus.setText(u8"Lecture arr\u00eat\u00e9e",juce::dontSendNotification);}};
-        panicButton.setButtonText("PANIC");panicButton.setTooltip(u8"Arr\u00eat imm\u00e9diat du son, de la vid\u00e9o et des d\u00e9clenchements en attente.");panicButton.onClick=[this]{if(outputWindow)outputWindow->panic();{const juce::ScopedLock sl(state->lock);state->pendingTriggers.clear();state->pendingNoteOffs.clear();}videoStatus.setText(u8"PANIC : son et vid\u00e9o arr\u00eat\u00e9s",juce::dontSendNotification);};
-        addMarker.setButtonText(u8"Ajouter un rep\u00e8re \u00e0 la position");addMarker.onClick=[this]{addCurrentMarker();};
-        autoMarkerButton.setButtonText(u8"D\u00e9tecter / compl\u00e9ter");autoMarkerButton.onClick=[this]{startWaveformAnalysis(true);};
-         clearAllMarkersButton.setButtonText(u8"Effacer toutes les d\u00e9tections");clearAllMarkersButton.onClick=[this]{clearAllDetectedMarkers();};
+         stop.setButtonText("STOP");stop.onClick=[this]{if(outputWindow){outputWindow->stopVideo();videoStatus.setText(juce::String::fromUTF8(u8"Lecture arr\u00eat\u00e9e"),juce::dontSendNotification);}};
+        panicButton.setButtonText("PANIC");panicButton.setTooltip(juce::String::fromUTF8(u8"Arr\u00eat imm\u00e9diat du son, de la vid\u00e9o et des d\u00e9clenchements en attente."));panicButton.onClick=[this]{if(outputWindow)outputWindow->panic();{const juce::ScopedLock sl(state->lock);state->pendingTriggers.clear();state->pendingNoteOffs.clear();}videoStatus.setText(juce::String::fromUTF8(u8"PANIC : son et vid\u00e9o arr\u00eat\u00e9s"),juce::dontSendNotification);};
+        addMarker.setButtonText(juce::String::fromUTF8(u8"Ajouter un rep\u00e8re \u00e0 la position"));addMarker.onClick=[this]{addCurrentMarker();};
+        autoMarkerButton.setButtonText(juce::String::fromUTF8(u8"D\u00e9tecter / compl\u00e9ter"));autoMarkerButton.onClick=[this]{startWaveformAnalysis(true);};
+         clearAllMarkersButton.setButtonText(juce::String::fromUTF8(u8"Effacer toutes les d\u00e9tections"));clearAllMarkersButton.onClick=[this]{clearAllDetectedMarkers();};
          undoMarkersButton.setButtonText("Annuler");undoMarkersButton.onClick=[this]{undoMarkerChange();};
-         redoMarkersButton.setButtonText(u8"R\u00e9tablir");redoMarkersButton.onClick=[this]{redoMarkerChange();};
-        detectionMode.addItem(u8"D\u00e9but de mont\u00e9e",1);detectionMode.addItem("Pics forts",2);detectionMode.addItem("Notes / syllabes",3);detectionMode.setSelectedId(settings->getIntValue("detectionMode",1),juce::dontSendNotification);
+         redoMarkersButton.setButtonText(juce::String::fromUTF8(u8"R\u00e9tablir"));redoMarkersButton.onClick=[this]{redoMarkerChange();};
+        detectionMode.addItem(juce::String::fromUTF8(u8"D\u00e9but de mont\u00e9e"),1);detectionMode.addItem("Pics forts",2);detectionMode.addItem("Notes / syllabes",3);detectionMode.setSelectedId(settings->getIntValue("detectionMode",1),juce::dontSendNotification);
         detectionMode.onChange=[this]{settings->setValue("detectionMode",detectionMode.getSelectedId());settings->saveIfNeeded();};
         for(int level=1;level<=10;++level)detectionSensitivity.addItem(juce::String(level),level);
         detectionSensitivity.setSelectedId(juce::jlimit(1,10,settings->getIntValue("detectionSensitivity",4)),juce::dontSendNotification);
         detectionSensitivity.onChange=[this]{settings->setValue("detectionSensitivity",detectionSensitivity.getSelectedId());settings->saveIfNeeded();};
-        eraseMarker.setButtonText(u8"Gomme d\u00e9sactiv\u00e9e");eraseMarker.setClickingTogglesState(true);eraseMarker.onClick=[this]{bool on=eraseMarker.getToggleState();eraseMarker.setButtonText(on?u8"Gomme activ\u00e9e : cliquer un rep\u00e8re":u8"Gomme d\u00e9sactiv\u00e9e");timeline.setEraseMode(on);};
+        eraseMarker.setButtonText(juce::String::fromUTF8(u8"Gomme d\u00e9sactiv\u00e9e"));eraseMarker.setClickingTogglesState(true);eraseMarker.onClick=[this]{bool on=eraseMarker.getToggleState();eraseMarker.setButtonText(on?juce::String::fromUTF8(u8"Gomme activ\u00e9e : cliquer un rep\u00e8re"):juce::String::fromUTF8(u8"Gomme d\u00e9sactiv\u00e9e"));timeline.setEraseMode(on);};
         rebuildNoteChoice();
         noteChoice.setSelectedId(1,juce::dontSendNotification);
         for(int octaves=1;octaves<=MaxOctaves;++octaves) octaveChoice.addItem(juce::String(octaves)+" octave"+(octaves==1?"":"s"),octaves);
@@ -2461,35 +2461,35 @@ public:
             if(outputWindow) outputWindow->setPreviewDuration(clipDuration);
             settings->setValue("clipDuration", clipDuration);
             settings->saveIfNeeded();
-            cancelPreload(u8"Dur\u00e9e modifi\u00e9e. Pr\u00e9charge \u00e0 nouveau les clips n\u00e9cessaires.");
+            cancelPreload(juce::String::fromUTF8(u8"Dur\u00e9e modifi\u00e9e. Pr\u00e9charge \u00e0 nouveau les clips n\u00e9cessaires."));
             if(outputWindow) outputWindow->clearPreparedClips();
             markProjectDirty();
         };
-        preloadClipButton.setButtonText(u8"Pr\u00e9charger la note s\u00e9lectionn\u00e9e");
+        preloadClipButton.setButtonText(juce::String::fromUTF8(u8"Pr\u00e9charger la note s\u00e9lectionn\u00e9e"));
         preloadClipButton.onClick=[this]{batchPreloadActive=false;batchPreloadNotes.clear();startSelectedClipPreload(false);};
-        preloadAllButton.setButtonText(u8"Pr\u00e9charger toutes les notes");
+        preloadAllButton.setButtonText(juce::String::fromUTF8(u8"Pr\u00e9charger toutes les notes"));
         preloadAllButton.onClick=[this]{startAllClipsPreload();};
-        unloadAllButton.setButtonText(u8"D\u00e9charger toutes les notes");
-        unloadAllButton.setTooltip(u8"Annule le pr\u00e9chargement en cours et lib\u00e8re tous les clips vid\u00e9o et audio charg\u00e9s en m\u00e9moire.");
+        unloadAllButton.setButtonText(juce::String::fromUTF8(u8"D\u00e9charger toutes les notes"));
+        unloadAllButton.setTooltip(juce::String::fromUTF8(u8"Annule le pr\u00e9chargement en cours et lib\u00e8re tous les clips vid\u00e9o et audio charg\u00e9s en m\u00e9moire."));
         unloadAllButton.onClick=[this]{
-            cancelPreload(u8"D\u00e9chargement global : toutes les notes ont \u00e9t\u00e9 lib\u00e9r\u00e9es.");
+            cancelPreload(juce::String::fromUTF8(u8"D\u00e9chargement global : toutes les notes ont \u00e9t\u00e9 lib\u00e9r\u00e9es."));
             if(outputWindow)outputWindow->clearPreparedClips();
-            videoStatus.setText(u8"Tous les clips pr\u00e9charg\u00e9s ont \u00e9t\u00e9 d\u00e9charg\u00e9s. Les marqueurs sont conserv\u00e9s.",juce::dontSendNotification);
+            videoStatus.setText(juce::String::fromUTF8(u8"Tous les clips pr\u00e9charg\u00e9s ont \u00e9t\u00e9 d\u00e9charg\u00e9s. Les marqueurs sont conserv\u00e9s."),juce::dontSendNotification);
         };
         preloadProgressBar.setColour(juce::ProgressBar::backgroundColourId,juce::Colour(0xff101610));
         preloadProgressBar.setColour(juce::ProgressBar::foregroundColourId,ReadableLookAndFeel::neon());
         preloadStatusLabel.setColour(juce::Label::textColourId,juce::Colour(0xffd8ffd1));
-        preloadStatusLabel.setText(u8"Choisis une note, place son marqueur, puis pr\u00e9charge manuellement.",juce::dontSendNotification);
+        preloadStatusLabel.setText(juce::String::fromUTF8(u8"Choisis une note, place son marqueur, puis pr\u00e9charge manuellement."),juce::dontSendNotification);
         noteChoice.onChange=[this]{updatePreloadSelectionText();timeline.focusMarker(noteChoice.getSelectedId()-1);pinnedWaveform.repaint();};
         timeline.changed=[this](int noteIndex){saveMarkers(noteIndex);};
         timeline.viewChanged=[this]{pinnedWaveform.repaint();};
         timeline.seeked=[this](double t){if(outputWindow){outputWindow->seekVideo(t);outputWindow->previewTimelineAudio(t);}};
         timeline.previewStopped=[this]{if(outputWindow)outputWindow->stopTimelineAudio();};
-        timeline.analysisRangeChanged=[this](double a,double b){videoStatus.setText(u8"Zone d\u2019analyse s\u00e9lectionn\u00e9e : "+juce::String(a,2)+u8" \u00e0 "+juce::String(b,2)+u8" s. La prochaine d\u00e9tection sera limit\u00e9e \u00e0 cette plage.",juce::dontSendNotification);};
-        inputLabel.setText(u8"Entr\u00e9e MIDI",juce::dontSendNotification);outputLabel.setText("Sortie MIDI (loopMIDI)",juce::dontSendNotification);
+        timeline.analysisRangeChanged=[this](double a,double b){videoStatus.setText(juce::String::fromUTF8(u8"Zone d\u2019analyse s\u00e9lectionn\u00e9e : ")+juce::String(a,2)+juce::String::fromUTF8(u8" \u00e0 ")+juce::String(b,2)+juce::String::fromUTF8(u8" s. La prochaine d\u00e9tection sera limit\u00e9e \u00e0 cette plage."),juce::dontSendNotification);};
+        inputLabel.setText(juce::String::fromUTF8(u8"Entr\u00e9e MIDI"),juce::dontSendNotification);outputLabel.setText("Sortie MIDI (loopMIDI)",juce::dontSendNotification);
 
         refresh.setButtonText("Actualiser");refresh.onClick=[this]{refreshMidi();};inputBox.onChange=[this]{selectInput();};outputBox.onChange=[this]{selectOutput();};
-        outputButton.setButtonText(u8"Ouvrir la sortie vid\u00e9o OBS");outputButton.onClick=[this]{ensureOutputWindow();outputWindow->setVisible(true);outputWindow->toFront(true);};
+        outputButton.setButtonText(juce::String::fromUTF8(u8"Ouvrir la sortie vid\u00e9o OBS"));outputButton.onClick=[this]{ensureOutputWindow();outputWindow->setVisible(true);outputWindow->toFront(true);};
         audioOutputButton.setButtonText("Configurer la sortie audio");audioOutputButton.onClick=[this]{ensureOutputWindow();outputWindow->configureAudio();};
         applyAppearance();
         refreshMidi();ensureOutputWindow();resetMarkerHistory();setSize(1920,1080);
@@ -2520,13 +2520,13 @@ public:
         g.drawText("MIDI PLAYER 4.2",24,12,getWidth()-48,30,juce::Justification::centredLeft);
         g.setColour(ReadableLookAndFeel::white());
         g.setFont(ReadableLookAndFeel::uiFont(13.0f));
-        g.drawText(u8"D\u00e9part Do1 | Les notes sont affich\u00e9es \u00e0 gauche de chaque piste. Teste un marqueur avant de le pr\u00e9charger.",24,42,getWidth()-48,22,juce::Justification::centredLeft);
+        g.drawText(juce::String::fromUTF8(u8"D\u00e9part Do1 | Les notes sont affich\u00e9es \u00e0 gauche de chaque piste. Teste un marqueur avant de le pr\u00e9charger."),24,42,getWidth()-48,22,juce::Justification::centredLeft);
     }
     void setWaveformData(std::vector<float> p) { timeline.setWaveform(std::move(p)); pinnedWaveform.repaint(); }
     void updateEffectControlText() {
         static const char* shortNames[EffectCount] = {
             "N&B","Glitch","Pixels","Stutter","RGB","VHS",
-            "Teinte","Rotation","Miroir",u8"\u00c9cho","Zoom","Stutter chaotique"
+            "Teinte","Rotation","Miroir",juce::String::fromUTF8(u8"\u00c9cho"),"Zoom","Stutter chaotique"
         };
         const juce::ScopedLock sl(state->lock);
         for(int i=0;i<EffectCount;++i) {
@@ -2780,31 +2780,31 @@ private:
         const auto before=snapshotMarkers();
         bool any=false;
         for(const auto& note:before) if(!note.empty()){any=true;break;}
-        if(!any){videoStatus.setText(u8"Aucune d\u00e9tection \u00e0 effacer.",juce::dontSendNotification);return;}
+        if(!any){videoStatus.setText(juce::String::fromUTF8(u8"Aucune d\u00e9tection \u00e0 effacer."),juce::dontSendNotification);return;}
         {
             const juce::ScopedLock sl(state->lock);
             for(auto& note:state->markers) note.clear();
         }
         saveMarkers();
-        videoStatus.setText(u8"Toutes les d\u00e9tections ont \u00e9t\u00e9 effac\u00e9es. Utilise Annuler pour les restaurer.",juce::dontSendNotification);
+        videoStatus.setText(juce::String::fromUTF8(u8"Toutes les d\u00e9tections ont \u00e9t\u00e9 effac\u00e9es. Utilise Annuler pour les restaurer."),juce::dontSendNotification);
     }
     void undoMarkerChange() {
-        if(markerUndoHistory.empty()){videoStatus.setText(u8"Rien \u00e0 annuler.",juce::dontSendNotification);return;}
+        if(markerUndoHistory.empty()){videoStatus.setText(juce::String::fromUTF8(u8"Rien \u00e0 annuler."),juce::dontSendNotification);return;}
         markerRedoHistory.push_back(snapshotMarkers());
         auto previous=markerUndoHistory.back();
         markerUndoHistory.pop_back();
         markerHistoryCurrent=previous;
         persistMarkerSnapshot(previous);
-        videoStatus.setText(u8"Derni\u00e8re modification des rep\u00e8res annul\u00e9e.",juce::dontSendNotification);
+        videoStatus.setText(juce::String::fromUTF8(u8"Derni\u00e8re modification des rep\u00e8res annul\u00e9e."),juce::dontSendNotification);
     }
     void redoMarkerChange() {
-        if(markerRedoHistory.empty()){videoStatus.setText(u8"Rien \u00e0 r\u00e9tablir.",juce::dontSendNotification);return;}
+        if(markerRedoHistory.empty()){videoStatus.setText(juce::String::fromUTF8(u8"Rien \u00e0 r\u00e9tablir."),juce::dontSendNotification);return;}
         markerUndoHistory.push_back(snapshotMarkers());
         auto next=markerRedoHistory.back();
         markerRedoHistory.pop_back();
         markerHistoryCurrent=next;
         persistMarkerSnapshot(next);
-        videoStatus.setText(u8"Modification des rep\u00e8res r\u00e9tablie.",juce::dontSendNotification);
+        videoStatus.setText(juce::String::fromUTF8(u8"Modification des rep\u00e8res r\u00e9tablie."),juce::dontSendNotification);
     }
     void timerCallback() override {
         if(outputWindow && (outputWindow->isVisible() || videoView->getParentComponent()==this)){
@@ -2869,11 +2869,11 @@ private:
             writeRecoveryProject();projectDirty=false;nextAutoSaveMs=juce::Time::getMillisecondCounter()+3000;
         }
     }
-    void chooseVideo(){chooser=std::make_unique<juce::FileChooser>(u8"Choisir une vid\u00e9o",juce::File(),"*.mp4;*.mov;*.m4v;*.avi;*.wmv");chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[this](const juce::FileChooser& c){auto f=c.getResult();if(f.existsAsFile())loadVideo(f);chooser.reset();});}
+    void chooseVideo(){chooser=std::make_unique<juce::FileChooser>(juce::String::fromUTF8(u8"Choisir une vid\u00e9o"),juce::File(),"*.mp4;*.mov;*.m4v;*.avi;*.wmv");chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[this](const juce::FileChooser& c){auto f=c.getResult();if(f.existsAsFile())loadVideo(f);chooser.reset();});}
     void startWaveformAnalysis(bool assignMarkers)
     {
         juce::File source;{const juce::ScopedLock sl(state->lock);source=state->file;}
-        if(!source.existsAsFile()){videoStatus.setText(u8"Charge une vid\u00e9o avant l'analyse audio.",juce::dontSendNotification);return;}
+        if(!source.existsAsFile()){videoStatus.setText(juce::String::fromUTF8(u8"Charge une vid\u00e9o avant l'analyse audio."),juce::dontSendNotification);return;}
         const int generation=++waveformGeneration;
         const int sensitivity=juce::jlimit(1,10,detectionSensitivity.getSelectedId());
         const int mode=juce::jlimit(1,3,detectionMode.getSelectedId());        const auto analysisRange=timeline.getAnalysisRange();
@@ -2888,13 +2888,13 @@ private:
                 if(audio.existsAsFile()){safe->ensureOutputWindow();if(safe->outputWindow)safe->outputWindow->setTimelineAudioFile(audio);}
                 safe->autoMarkerButton.setEnabled(true);
                 if(assignMarkers)safe->applyDetectedMarkers();
-                else safe->videoStatus.setText(u8"Forme d'onde pr\u00eate. "+juce::String(starts.size())+u8" attaques potentielles d\u00e9tect\u00e9es.",juce::dontSendNotification);
+                else safe->videoStatus.setText(juce::String::fromUTF8(u8"Forme d'onde pr\u00eate. ")+juce::String(starts.size())+juce::String::fromUTF8(u8" attaques potentielles d\u00e9tect\u00e9es."),juce::dontSendNotification);
             }),true);
     }
 
     void applyDetectedMarkers()
     {
-        if(detectedOnsets.empty()){videoStatus.setText(u8"Aucune attaque nette dans la zone s\u00e9lectionn\u00e9e. Essaie une autre sensibilit\u00e9 ou une autre portion.",juce::dontSendNotification);return;}
+        if(detectedOnsets.empty()){videoStatus.setText(juce::String::fromUTF8(u8"Aucune attaque nette dans la zone s\u00e9lectionn\u00e9e. Essaie une autre sensibilit\u00e9 ou une autre portion."),juce::dontSendNotification);return;}
         int assigned=0, firstAssigned=-1, lastAssigned=-1, activeNotes=1, duplicatesSkipped=0;
         {
             const juce::ScopedLock sl(state->lock);
@@ -2916,15 +2916,15 @@ private:
                 ++nextFree;
             }
         }
-        if(assigned==0){videoStatus.setText(u8"Toutes les notes disponibles ont d\u00e9j\u00e0 un marqueur. Augmente le nombre d\u2019octaves ou efface les marqueurs pour recommencer.",juce::dontSendNotification);return;}
+        if(assigned==0){videoStatus.setText(juce::String::fromUTF8(u8"Toutes les notes disponibles ont d\u00e9j\u00e0 un marqueur. Augmente le nombre d\u2019octaves ou efface les marqueurs pour recommencer."),juce::dontSendNotification);return;}
         saveMarkers();timeline.repaint();
         const auto range=timeline.getAnalysisRange();
-        videoStatus.setText(u8"Portion analys\u00e9e : "+juce::String(range.first,2)+u8" \u00e0 "+juce::String(range.second,2)+" s. "
-            +juce::String(assigned)+u8" notes ajout\u00e9es de "+noteLabel(firstAssigned)+u8" \u00e0 "+noteLabel(lastAssigned)
-            +(detectedOnsets.size()>(size_t)(assigned+duplicatesSkipped)?" ("+juce::String((int)detectedOnsets.size()-assigned-duplicatesSkipped)+u8" attaques non attribu\u00e9es, faute de notes libres).":".")
-            +(duplicatesSkipped>0?" "+juce::String(duplicatesSkipped)+u8" attaque(s) d\u00e9j\u00e0 attribu\u00e9e(s) ignor\u00e9e(s).":""),
+        videoStatus.setText(juce::String::fromUTF8(u8"Portion analys\u00e9e : ")+juce::String(range.first,2)+juce::String::fromUTF8(u8" \u00e0 ")+juce::String(range.second,2)+" s. "
+            +juce::String(assigned)+juce::String::fromUTF8(u8" notes ajout\u00e9es de ")+noteLabel(firstAssigned)+juce::String::fromUTF8(u8" \u00e0 ")+noteLabel(lastAssigned)
+            +(detectedOnsets.size()>(size_t)(assigned+duplicatesSkipped)?" ("+juce::String((int)detectedOnsets.size()-assigned-duplicatesSkipped)+juce::String::fromUTF8(u8" attaques non attribu\u00e9es, faute de notes libres)."):".")
+            +(duplicatesSkipped>0?" "+juce::String(duplicatesSkipped)+juce::String::fromUTF8(u8" attaque(s) d\u00e9j\u00e0 attribu\u00e9e(s) ignor\u00e9e(s)."):""),
             juce::dontSendNotification);
-        setPreloadMessage(u8"D\u00e9tection ajout\u00e9e sans effacer les portions pr\u00e9c\u00e9dentes. Pr\u00e9charge les notes n\u00e9cessaires.");
+        setPreloadMessage(juce::String::fromUTF8(u8"D\u00e9tection ajout\u00e9e sans effacer les portions pr\u00e9c\u00e9dentes. Pr\u00e9charge les notes n\u00e9cessaires."));
     }
     void loadVideo(const juce::File& f){
         videoStatus.setText("Chargement de : "+f.getFileName(),juce::dontSendNotification);
@@ -2937,11 +2937,11 @@ private:
             // Start the source preview immediately so the user can position markers
             // without needing an extra Play click after loading a file.
             const auto previewStatus = outputWindow->playVideo();
-            videoStatus.setText(u8"Vid\u00e9o source : "+previewStatus+u8" | Pr\u00e9chargement MIDI manuel.",juce::dontSendNotification);
+            videoStatus.setText(juce::String::fromUTF8(u8"Vid\u00e9o source : ")+previewStatus+juce::String::fromUTF8(u8" | Pr\u00e9chargement MIDI manuel."),juce::dontSendNotification);
             settings->setValue("video",f.getFullPathName());settings->saveIfNeeded();
-            cancelPreload(u8"Vid\u00e9o charg\u00e9e. Place un marqueur puis clique sur Pr\u00e9charger.");
+            cancelPreload(juce::String::fromUTF8(u8"Vid\u00e9o charg\u00e9e. Place un marqueur puis clique sur Pr\u00e9charger."));
             if(outputWindow) outputWindow->clearPreparedClips();
-        }else videoStatus.setText(u8"Fichier vid\u00e9o introuvable : "+f.getFullPathName(),juce::dontSendNotification);
+        }else videoStatus.setText(juce::String::fromUTF8(u8"Fichier vid\u00e9o introuvable : ")+f.getFullPathName(),juce::dontSendNotification);
     }
     void setPreloadMessage(const juce::String& message, double progress = 0.0, bool running = false)
     {
@@ -2993,11 +2993,11 @@ private:
         }
         if (marker < 0.0)
             setPreloadMessage("Note " + noteLabel(note)
-                              + u8" : aucun marqueur. Place-le avant de pr\u00e9charger.");
+                              + juce::String::fromUTF8(u8" : aucun marqueur. Place-le avant de pr\u00e9charger."));
         else
             setPreloadMessage("Note " + noteLabel(note)
-                              + u8" : rep\u00e8re \u00e0 " + juce::String(marker, 3)
-                              + u8" s. Pr\u00e9chargement manuel disponible.");
+                              + juce::String::fromUTF8(u8" : rep\u00e8re \u00e0 ") + juce::String(marker, 3)
+                              + juce::String::fromUTF8(u8" s. Pr\u00e9chargement manuel disponible."));
         lastPreloadMessage = {};
     }
 
@@ -3019,14 +3019,14 @@ private:
         if (!source.existsAsFile())
         {
             if(batchRun){batchPreloadActive=false;batchPreloadNotes.clear();preloadAllButton.setEnabled(true);}
-            setPreloadMessage(u8"Charge d'abord une vid\u00e9o source.");
+            setPreloadMessage(juce::String::fromUTF8(u8"Charge d'abord une vid\u00e9o source."));
             lastPreloadMessage = {};
             return;
         }
         if (markerStart < 0.0)
         {
-            setPreloadMessage(u8"Aucun rep\u00e8re pour " + noteLabel(note)
-                              + u8". Place le marqueur avant de pr\u00e9charger.");
+            setPreloadMessage(juce::String::fromUTF8(u8"Aucun rep\u00e8re pour ") + noteLabel(note)
+                              + juce::String::fromUTF8(u8". Place le marqueur avant de pr\u00e9charger."));
             lastPreloadMessage = {};
             return;
         }
@@ -3036,9 +3036,9 @@ private:
         clipJobs.removeAllJobs(true, 0);
         preloadFeedback = std::make_shared<ClipPreloadFeedback>();
         preloadNoteIndex = note;
-        setPreloadMessage(batchRun ? (u8"Pr\u00e9chargement global " + juce::String(batchPreloadPosition)
+        setPreloadMessage(batchRun ? (juce::String::fromUTF8(u8"Pr\u00e9chargement global ") + juce::String(batchPreloadPosition)
                           + " / " + juce::String(batchPreloadNotes.size()) + " : " + noteLabel(note))
-                          : (u8"Pr\u00e9paration de " + noteLabel(note) + " depuis " + juce::String(markerStart, 3) + " s..."),
+                          : (juce::String::fromUTF8(u8"Pr\u00e9paration de ") + noteLabel(note) + " depuis " + juce::String(markerStart, 3) + " s..."),
                           0.0, true);
         lastPreloadMessage = {};
         preloadProgressValue = 0.0;
@@ -3085,7 +3085,7 @@ private:
             for(int i=0;i<count;++i)
                 if(!state->markers[(size_t)i].empty()) batchPreloadNotes.push_back(i);
         }
-        if(batchPreloadNotes.empty()) { setPreloadMessage(u8"Aucune note ne poss\u00e8de de marqueur \u00e0 pr\u00e9charger."); lastPreloadMessage={}; return; }
+        if(batchPreloadNotes.empty()) { setPreloadMessage(juce::String::fromUTF8(u8"Aucune note ne poss\u00e8de de marqueur \u00e0 pr\u00e9charger.")); lastPreloadMessage={}; return; }
         batchPreloadActive=true;
         batchPreloadPosition=0;
         startNextBatchPreload();
@@ -3099,21 +3099,21 @@ private:
             batchPreloadNotes.clear();
             preloadClipButton.setEnabled(true);
             preloadAllButton.setEnabled(true);
-            setPreloadMessage(u8"Pr\u00e9chargement termin\u00e9 : toutes les notes avec marqueur sont pr\u00eates.",1.0,false);
+            setPreloadMessage(juce::String::fromUTF8(u8"Pr\u00e9chargement termin\u00e9 : toutes les notes avec marqueur sont pr\u00eates."),1.0,false);
             lastPreloadMessage={};
             return;
         }
         const int note=batchPreloadNotes[(size_t)batchPreloadPosition++];
         noteChoice.setSelectedId(note+1,juce::dontSendNotification);
         startSelectedClipPreload(true);
-        setPreloadMessage(u8"Pr\u00e9chargement global : note " + juce::String(batchPreloadPosition)
+        setPreloadMessage(juce::String::fromUTF8(u8"Pr\u00e9chargement global : note ") + juce::String(batchPreloadPosition)
             + " / " + juce::String(batchPreloadNotes.size()) + " (" + noteLabel(note) + ")",0.0,true);
         lastPreloadMessage={};
     }
 
     void ensureOutputWindow(){if(!outputWindow){outputWindow=std::make_unique<OutputWindow>(*videoView);outputWindow->setPreviewDuration(clipDuration);outputWindow->setCloseCallback([this]{embedVideo();});}}
-    void detachVideo(){ensureOutputWindow();removeChildComponent(videoView.get());outputWindow->attachVideo();outputWindow->setVisible(true);outputWindow->toFront(true);videoModeButton.setButtonText(u8"Int\u00e9grer la vid\u00e9o");resized();}
-    void embedVideo(){if(outputWindow){outputWindow->detachVideo();outputWindow->setVisible(false);}addAndMakeVisible(*videoView);videoModeButton.setButtonText(u8"D\u00e9tacher la vid\u00e9o");resized();}
+    void detachVideo(){ensureOutputWindow();removeChildComponent(videoView.get());outputWindow->attachVideo();outputWindow->setVisible(true);outputWindow->toFront(true);videoModeButton.setButtonText(juce::String::fromUTF8(u8"Int\u00e9grer la vid\u00e9o"));resized();}
+    void embedVideo(){if(outputWindow){outputWindow->detachVideo();outputWindow->setVisible(false);}addAndMakeVisible(*videoView);videoModeButton.setButtonText(juce::String::fromUTF8(u8"D\u00e9tacher la vid\u00e9o"));resized();}
     void toggleVideoMode(){if(videoView->getParentComponent()==this)detachVideo();else embedVideo();}
     juce::File recoveryProjectFile() const {
         auto dir=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("MIDI Video Player");
@@ -3153,13 +3153,13 @@ private:
     void writeRecoveryProject(){auto f=recoveryProjectFile();f.replaceWithText(juce::JSON::toString(makeProjectData(),true));}
     void saveProjectAction(){
         if(currentProject.existsAsFile()){
-            if(writeProjectFile(currentProject)) videoStatus.setText(u8"Projet enregistr\u00e9 : "+currentProject.getFileName(),juce::dontSendNotification);
+            if(writeProjectFile(currentProject)) videoStatus.setText(juce::String::fromUTF8(u8"Projet enregistr\u00e9 : ")+currentProject.getFileName(),juce::dontSendNotification);
         }else chooseProjectToSave();
     }
     void chooseProjectToSave(){
         chooser=std::make_unique<juce::FileChooser>("Enregistrer le projet",juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Mon projet.mvproj"),"*.mvproj");
         chooser->launchAsync(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles,[this](const juce::FileChooser& c){
-            auto file=c.getResult();if(file!=juce::File()){if(file.getFileExtension().isEmpty())file=file.withFileExtension(".mvproj");if(writeProjectFile(file))videoStatus.setText(u8"Projet enregistr\u00e9 : "+file.getFileName(),juce::dontSendNotification);}
+            auto file=c.getResult();if(file!=juce::File()){if(file.getFileExtension().isEmpty())file=file.withFileExtension(".mvproj");if(writeProjectFile(file))videoStatus.setText(juce::String::fromUTF8(u8"Projet enregistr\u00e9 : ")+file.getFileName(),juce::dontSendNotification);}
             chooser.reset();
         });
     }
@@ -3169,7 +3169,7 @@ private:
     }
     void loadProjectFile(const juce::File& file){
         auto data=juce::JSON::parse(file.loadFileAsString());
-        if(!data.isObject()){videoStatus.setText(u8"Projet illisible ou endommag\u00e9",juce::dontSendNotification);return;}
+        if(!data.isObject()){videoStatus.setText(juce::String::fromUTF8(u8"Projet illisible ou endommag\u00e9"),juce::dontSendNotification);return;}
         auto* obj=data.getDynamicObject();auto markers=obj->getProperty("markers");
         const double savedClipDuration = obj->hasProperty("clipDuration")
                                            ? (double) obj->getProperty("clipDuration") : 2.0;
@@ -3222,21 +3222,21 @@ private:
         if(videoFile.existsAsFile()) loadVideo(videoFile);
         else {
             {const juce::ScopedLock sl(state->lock);state->file=videoFile;}
-            cancelPreload(u8"Vid\u00e9o introuvable. Aucun clip pr\u00e9charg\u00e9.");
+            cancelPreload(juce::String::fromUTF8(u8"Vid\u00e9o introuvable. Aucun clip pr\u00e9charg\u00e9."));
             if(outputWindow) outputWindow->clearPreparedClips();
-            videoStatus.setText(u8"Vid\u00e9o introuvable : "+videoPath,juce::dontSendNotification);
+            videoStatus.setText(juce::String::fromUTF8(u8"Vid\u00e9o introuvable : ")+videoPath,juce::dontSendNotification);
         }
         timeline.refreshHeight(); timelineViewport.setViewPosition(0,0);
         timeline.setDuration(state->duration>0.0?state->duration:60.0);timeline.repaint();refreshMidi();
         resetMarkerHistory();
-        if(videoPath.isEmpty()) videoStatus.setText(u8"Projet charg\u00e9 : aucune vid\u00e9o associ\u00e9e",juce::dontSendNotification);
-        else if(!videoFile.existsAsFile()) videoStatus.setText(u8"Projet charg\u00e9, vid\u00e9o introuvable : "+videoPath,juce::dontSendNotification);
-        else videoStatus.setText(u8"Projet charg\u00e9 : "+file.getFileName(),juce::dontSendNotification);
+        if(videoPath.isEmpty()) videoStatus.setText(juce::String::fromUTF8(u8"Projet charg\u00e9 : aucune vid\u00e9o associ\u00e9e"),juce::dontSendNotification);
+        else if(!videoFile.existsAsFile()) videoStatus.setText(juce::String::fromUTF8(u8"Projet charg\u00e9, vid\u00e9o introuvable : ")+videoPath,juce::dontSendNotification);
+        else videoStatus.setText(juce::String::fromUTF8(u8"Projet charg\u00e9 : ")+file.getFileName(),juce::dontSendNotification);
     }
     void newProjectAction(){
         {const juce::ScopedLock sl(state->lock);for(auto& m:state->markers)m.clear();state->file={};state->duration=0;state->playhead=0;state->pendingTriggers.clear();}
         saveMarkers();
-        cancelPreload(u8"Nouveau projet. Aucun clip pr\u00e9charg\u00e9.");
+        cancelPreload(juce::String::fromUTF8(u8"Nouveau projet. Aucun clip pr\u00e9charg\u00e9."));
         if(outputWindow){outputWindow->stopVideo();outputWindow->clearPreparedClips();}
         {const juce::ScopedLock sl(state->lock);state->file={};state->duration=0.0;state->playhead=0.0;}
         timeline.setDuration(60.0);timeline.repaint();currentProject={};projectDirty=true;
@@ -3285,15 +3285,15 @@ private:
             // Also invalidate a just-finished job whose UI callback may still be queued.
             if(preloadNoteIndex == changedNote)
                 cancelPreload("Marqueur " + noteLabel(changedNote)
-                              + u8" modifi\u00e9. Pr\u00e9chargement annul\u00e9.");
+                              + juce::String::fromUTF8(u8" modifi\u00e9. Pr\u00e9chargement annul\u00e9."));
             else if(!preloadIsRunning())
-                setPreloadMessage(u8"Rep\u00e8re " + noteLabel(changedNote)
-                                  + u8" modifi\u00e9. Clique sur Pr\u00e9charger quand sa position te convient.");
+                setPreloadMessage(juce::String::fromUTF8(u8"Rep\u00e8re ") + noteLabel(changedNote)
+                                  + juce::String::fromUTF8(u8" modifi\u00e9. Clique sur Pr\u00e9charger quand sa position te convient."));
             lastPreloadMessage = {};
         }
     }
 
-    void refreshMidi(){ins=router.inputs();outs=router.outputs();inputBox.clear();outputBox.clear();inputBox.addItem(u8"Choisir une entr\u00e9e...",1);outputBox.addItem("Choisir une sortie...",1);for(int i=0;i<ins.size();++i)inputBox.addItem(ins.getReference(i).name,i+2);for(int i=0;i<outs.size();++i)outputBox.addItem(outs.getReference(i).name,i+2);
+    void refreshMidi(){ins=router.inputs();outs=router.outputs();inputBox.clear();outputBox.clear();inputBox.addItem(juce::String::fromUTF8(u8"Choisir une entr\u00e9e..."),1);outputBox.addItem("Choisir une sortie...",1);for(int i=0;i<ins.size();++i)inputBox.addItem(ins.getReference(i).name,i+2);for(int i=0;i<outs.size();++i)outputBox.addItem(outs.getReference(i).name,i+2);
         auto si=settings->getValue("input"),so=settings->getValue("output");for(int i=0;i<ins.size();++i)if(ins.getReference(i).identifier==si)inputBox.setSelectedId(i+2,juce::dontSendNotification);for(int i=0;i<outs.size();++i)if(outs.getReference(i).identifier==so)outputBox.setSelectedId(i+2,juce::dontSendNotification);if(si.isNotEmpty())router.openInput(si);if(so.isNotEmpty())router.openOutput(so);}
     void selectInput(){int i=inputBox.getSelectedId()-2;if(i>=0&&i<ins.size()){auto d=ins.getReference(i);router.openInput(d.identifier);settings->setValue("input",d.identifier);settings->saveIfNeeded();}}
     void selectOutput(){int i=outputBox.getSelectedId()-2;if(i>=0&&i<outs.size()){auto d=outs.getReference(i);router.openOutput(d.identifier);settings->setValue("output",d.identifier);settings->saveIfNeeded();}}
