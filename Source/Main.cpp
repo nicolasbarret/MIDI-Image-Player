@@ -123,8 +123,11 @@ struct VideoState {
     std::array<std::array<std::atomic<int>, 16 * MaxNotes>, 4> riffLengths{};
     std::array<std::atomic<bool>, 4> trackMuted{};
     std::array<std::atomic<int>, 4> trackMuteCC{{-1,-1,-1,-1}};
+    std::array<std::array<std::atomic<bool>,16>,4> arrangementBlocks{};
+    std::atomic<int> arrangementPositionStep{0}, arrangementLoopStart{0}, arrangementLoopEnd{0};
+    std::atomic<bool> arrangementLoopEnabled{false};
     std::atomic<int> learnTrackMute{-1};
-    std::atomic<bool> riffPlaying{false};
+    std::atomic<bool> riffPlaying{false}, riffPaused{false};
     std::atomic<int> riffResetCounter{0};
     std::atomic<int> riffBpm{120};
     std::atomic<int> riffNoteLength{4};
@@ -132,6 +135,7 @@ struct VideoState {
         for (auto& track : riffSteps) for (auto& step : track) step.store(0);
         for (auto& track : riffLengths) for (auto& length : track) length.store(4);
         for (auto& mute : trackMuted) mute.store(false);
+        for (auto& track : arrangementBlocks) for (auto& block : track) block.store(false);
     }
 };
 static juce::String markerString(const std::vector<double>& v) {
@@ -1406,12 +1410,14 @@ public:
     {
         if (info.buffer == nullptr || info.numSamples <= 0) return;
         info.clearActiveBufferRegion();
-        const bool shouldPlay = state->riffPlaying.load();
+        const bool transportPlaying = state->riffPlaying.load();
+        const bool shouldPlay = transportPlaying && !state->riffPaused.load();
         const int resetCounter = state->riffResetCounter.load();
-        if (!shouldPlay)
+        if (transportPlaying && !shouldPlay) return;
+        if (!transportPlaying)
         {
             wasPlaying = false; samplePosition = 0; nextStepSample = 0.0;
-            stepIndex = 0; pendingReleases.clear();
+            stepIndex = 0; state->arrangementPositionStep.store(0); pendingReleases.clear();
             return;
         }
         if (!wasPlaying || resetCounter != lastResetCounter)
@@ -1445,12 +1451,24 @@ public:
         {
             const juce::int64 eventSample = (juce::int64)std::llround(nextStepSample);
             const int offset = (int)juce::jlimit<juce::int64>(0, info.numSamples - 1, eventSample - blockStart);
+            if (state->arrangementLoopEnabled.load()) {
+                const int loopEnd = juce::jlimit(1,16,state->arrangementLoopEnd.load());
+                const int loopStart = juce::jlimit(0,loopEnd-1,state->arrangementLoopStart.load());
+                if (stepIndex >= loopEnd * 16) stepIndex = loopStart * 16;
+            }
+            const int arrangementBar = stepIndex / 16;
+            const int riffStep = stepIndex % 16;
+            state->arrangementPositionStep.store(stepIndex);
+            bool arrangementHasBlocks = false;
+            for (int t=0;t<4;++t) for(int b=0;b<16;++b)
+                arrangementHasBlocks = arrangementHasBlocks || state->arrangementBlocks[(size_t)t][(size_t)b].load();
             for (int noteIndex = 0; noteIndex < noteCount; ++noteIndex)
             {
                 for (int track=0; track<4; ++track)
                 {
                     if (state->trackMuted[(size_t)track].load()) continue;
-                    const size_t cellIndex = (size_t)(stepIndex * MaxNotes + noteIndex);
+                    if (arrangementHasBlocks && !state->arrangementBlocks[(size_t)track][(size_t)arrangementBar].load()) continue;
+                    const size_t cellIndex = (size_t)(riffStep * MaxNotes + noteIndex);
                     if (state->riffSteps[(size_t)track][cellIndex].load() == 0) continue;
                     {
                         const juce::ScopedLock sl(state->lock);
@@ -1468,7 +1486,7 @@ public:
                     pendingReleases.emplace_back(offSample, noteIndex);
                 }
             }
-            stepIndex = (stepIndex + 1) % 16;
+            stepIndex = (stepIndex + 1) % 256;
             nextStepSample += stepSamples;
         }
         if (notify) notify();
@@ -1998,8 +2016,8 @@ public:
         playButton.setButtonText("Lire");
         stopButton.setButtonText(juce::String::fromUTF8(u8"Arr\u00eater"));
         clearButton.setButtonText("Effacer le motif");
-        playButton.onClick = [this] { state->riffResetCounter.fetch_add(1); state->riffPlaying.store(true); };
-        stopButton.onClick = [this] { state->riffPlaying.store(false); };
+        playButton.onClick = [this] { state->riffPaused.store(false); state->riffResetCounter.fetch_add(1); state->riffPlaying.store(true); };
+        stopButton.onClick = [this] { state->riffPaused.store(false); state->riffPlaying.store(false); state->riffResetCounter.fetch_add(1); };
         bpmSlider.setRange(40.0, 240.0, 1.0);
         bpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
         bpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 24);
@@ -2254,7 +2272,7 @@ class ArrangementTimeline final : public juce::Component
 {
 public:
     std::function<void(int)> onOpenRiff;
-    std::function<void()> onTransportPlay, onTransportStop, onPanic, onChanged;
+    std::function<void()> onTransportPlay, onTransportPause, onTransportStop, onPanic, onChanged;
     explicit ArrangementTimeline(std::shared_ptr<VideoState> s) : state(std::move(s))
     {
         addAndMakeVisible(playButton); addAndMakeVisible(pauseButton);
@@ -2264,11 +2282,11 @@ public:
         stopButton.setButtonText("Stop"); panicButton.setButtonText("PANIC");
         loopButton.setButtonText("Boucle");
         playButton.onClick=[this]{playing=true;paused=false;if(onTransportPlay)onTransportPlay();repaint();};
-        pauseButton.onClick=[this]{paused=true;playing=false;repaint();};
+        pauseButton.onClick=[this]{paused=true;playing=false;if(onTransportPause)onTransportPause();repaint();};
         stopButton.onClick=[this]{playing=false;paused=false;if(onTransportStop)onTransportStop();repaint();};
         panicButton.onClick=[this]{playing=false;paused=false;if(onPanic)onPanic();repaint();};
         loopButton.setClickingTogglesState(true);
-        loopButton.onClick=[this]{loopEnabled=loopButton.getToggleState();repaint();};
+        loopButton.onClick=[this]{loopEnabled=loopButton.getToggleState();state->arrangementLoopEnabled.store(loopEnabled);if(onChanged)onChanged();repaint();};
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
     void paint(juce::Graphics& g) override
@@ -2299,7 +2317,7 @@ public:
             for(int bar=0;bar<16;++bar){
                 const int x=gridX+juce::roundToInt(bar*barW), right=gridX+juce::roundToInt((bar+1)*barW);
                 g.setColour(juce::Colour(0xff111811));g.fillRect(x+1,y+3,right-x-2,rowH-6);
-                if(blocks[(size_t)track][(size_t)bar]){
+                if(state->arrangementBlocks[(size_t)track][(size_t)bar].load()){
                     g.setColour(muted?juce::Colour(0xff596459):juce::Colour(0xff247b36));
                     g.fillRoundedRectangle((float)x+2,(float)y+5,(float)(right-x-4),(float)rowH-10,4.0f);
                     g.setColour(juce::Colours::white);g.setFont(ReadableLookAndFeel::uiFont(10.0f));
@@ -2337,14 +2355,14 @@ public:
         const int bar=juce::jlimit(0,15,(int)((e.position.x-gridX)/(float)usable*16.0f));
         const int track=juce::jlimit(0,3,(int)((e.position.y-top)/rowH));
         if(e.mods.isRightButtonDown()){
-            blocks[(size_t)track][(size_t)bar]=false;
+            state->arrangementBlocks[(size_t)track][(size_t)bar].store(false);
             repaint();if(onChanged)onChanged();return;
         }
         if(e.mods.isShiftDown()){loopSelecting=true;loopStart=bar;loopEnd=bar+1;repaint();return;}
-        if(blocks[(size_t)track][(size_t)bar]){
+        if(state->arrangementBlocks[(size_t)track][(size_t)bar].load()){
             if(onOpenRiff)onOpenRiff(track);
         }else{
-            blocks[(size_t)track][(size_t)bar]=true;
+            state->arrangementBlocks[(size_t)track][(size_t)bar].store(true);
             if(onChanged)onChanged();repaint();
             if(onOpenRiff)onOpenRiff(track);
         }
@@ -2356,11 +2374,14 @@ public:
         const int bar=juce::jlimit(0,16,(int)((e.position.x-gridX)/(float)usable*16.0f));
         loopEnd=juce::jmax(loopStart+1,bar);repaint();
     }
-    void mouseUp(const juce::MouseEvent&) override {if(loopSelecting){loopSelecting=false;loopEnabled=true;loopButton.setToggleState(true,juce::dontSendNotification);repaint();}}
+    void mouseUp(const juce::MouseEvent&) override {if(loopSelecting){
+        loopSelecting=false;loopEnabled=true;state->arrangementLoopStart.store(loopStart);state->arrangementLoopEnd.store(loopEnd);
+        state->arrangementLoopEnabled.store(true);loopButton.setToggleState(true,juce::dontSendNotification);
+        if(onChanged)onChanged();repaint();
+    }}
     bool isTrackMuted(int track)const{return track>=0&&track<4?state->trackMuted[(size_t)track].load():false;}
 private:
     juce::TextButton playButton,pauseButton,stopButton,panicButton,loopButton;
-    std::array<std::array<bool,16>,4> blocks{};
     std::shared_ptr<VideoState> state;
     bool playing=false,paused=false,loopEnabled=false,loopSelecting=false;
     int loopStart=0,loopEnd=0;
@@ -2443,9 +2464,10 @@ public:
         };
         riffButton.setButtonText(juce::String::fromUTF8(u8"S\u00e9quenceur de riffs"));
         arrangementTimeline.onOpenRiff=[this](int track){openRiffEditor(track);};
-        arrangementTimeline.onTransportPlay=[this]{state->riffResetCounter.fetch_add(1);state->riffPlaying.store(true);};
-        arrangementTimeline.onTransportStop=[this]{state->riffPlaying.store(false);state->riffResetCounter.fetch_add(1);};
-        arrangementTimeline.onPanic=[this]{state->riffPlaying.store(false);state->riffResetCounter.fetch_add(1);if(outputWindow)outputWindow->panic();};
+        arrangementTimeline.onTransportPlay=[this]{if(!state->riffPaused.exchange(false))state->riffResetCounter.fetch_add(1);state->riffPlaying.store(true);};
+        arrangementTimeline.onTransportPause=[this]{state->riffPaused.store(true);};
+        arrangementTimeline.onTransportStop=[this]{state->riffPaused.store(false);state->riffPlaying.store(false);state->riffResetCounter.fetch_add(1);};
+        arrangementTimeline.onPanic=[this]{state->riffPaused.store(false);state->riffPlaying.store(false);state->riffResetCounter.fetch_add(1);if(outputWindow)outputWindow->panic();};
         arrangementTimeline.onChanged=[this]{markProjectDirty();};
         riffButton.onClick=[this]{openRiffEditor(0);};
         for(auto* b:{&newProject,&openProject,&saveProject,&saveAsProject,&openVideo,&play,&pause,&stop,&panicButton,&addMarker,&eraseMarker,&autoMarkerButton,&clearAllMarkersButton,&undoMarkersButton,&redoMarkersButton,&refresh,&outputButton,&audioOutputButton,&preloadClipButton,&preloadAllButton}) {
@@ -3325,6 +3347,17 @@ private:
         for(const auto& length:state->riffLengths[0]) legacyLengths += juce::String(length.load())+",";
         obj->setProperty("riffPattern",legacyPattern);
         obj->setProperty("riffLengths",legacyLengths);
+        juce::Array<juce::var> arrangement;
+        for(int track=0;track<4;++track) {
+            juce::String row;
+            for(int bar=0;bar<16;++bar) row += state->arrangementBlocks[(size_t)track][(size_t)bar].load() ? "1" : "0";
+            arrangement.add(row);
+            obj->setProperty("trackMuted"+juce::String(track+1),state->trackMuted[(size_t)track].load());
+        }
+        obj->setProperty("arrangementBlocks",arrangement);
+        obj->setProperty("loopEnabled",state->arrangementLoopEnabled.load());
+        obj->setProperty("loopStart",state->arrangementLoopStart.load());
+        obj->setProperty("loopEnd",state->arrangementLoopEnd.load());
         obj->setProperty("riffNoteLength",state->riffNoteLength.load());
         obj->setProperty("riffBpm",state->riffBpm.load());
         return root;
@@ -3403,8 +3436,16 @@ private:
             }
             state->riffNoteLength.store(juce::jlimit(1,16,obj->hasProperty("riffNoteLength")?(int)obj->getProperty("riffNoteLength"):4));
             state->riffBpm.store(juce::jlimit(60,200,obj->hasProperty("riffBpm")?(int)obj->getProperty("riffBpm"):120));
-            state->riffPlaying.store(false);
-            state->riffResetCounter.fetch_add(1);
+            auto arrangementData=obj->getProperty("arrangementBlocks");
+            for(int track=0;track<4;++track) {
+                const juce::String row=(arrangementData.isArray() && track<arrangementData.size()) ? arrangementData[track].toString() : juce::String{};
+                for(int bar=0;bar<16;++bar) state->arrangementBlocks[(size_t)track][(size_t)bar].store(bar<row.length() && row[bar]=='1');
+                state->trackMuted[(size_t)track].store(obj->hasProperty("trackMuted"+juce::String(track+1)) && (bool)obj->getProperty("trackMuted"+juce::String(track+1)));
+            }
+            state->arrangementLoopStart.store(juce::jlimit(0,15,obj->hasProperty("loopStart")?(int)obj->getProperty("loopStart"):0));
+            state->arrangementLoopEnd.store(juce::jlimit(1,16,obj->hasProperty("loopEnd")?(int)obj->getProperty("loopEnd"):1));
+            state->arrangementLoopEnabled.store(obj->hasProperty("loopEnabled") && (bool)obj->getProperty("loopEnabled"));
+            state->riffPaused.store(false);state->riffPlaying.store(false);state->riffResetCounter.fetch_add(1);
         }
         for(auto& window:riffWindows)if(window)window->syncControls();
         rebuildNoteChoice();
