@@ -1970,9 +1970,9 @@ public:
         const int row = juce::jmax(0, (int)((e.y - top) / 22.0f));
         const int noteIndex = noteCount - 1 - juce::jlimit(0, noteCount - 1, row);
         const size_t cellIndex = (size_t)(step * MaxNotes + noteIndex);
-        const bool enable = state->riffSteps[cellIndex].load() == 0;
-        state->riffSteps[cellIndex].store(enable ? 1 : 0);
-        if (enable) state->riffLengths[cellIndex].store(state->riffNoteLength.load());
+        const bool enable = state->riffSteps[(size_t)trackIndex][cellIndex].load() == 0;
+        state->riffSteps[(size_t)trackIndex][cellIndex].store(enable ? 1 : 0);
+        if (enable) state->riffLengths[(size_t)trackIndex][cellIndex].store(state->riffNoteLength.load());
         repaint();
         if (onChanged) onChanged();
     }
@@ -2255,7 +2255,7 @@ class ArrangementTimeline final : public juce::Component
 public:
     std::function<void(int)> onOpenRiff;
     std::function<void()> onTransportPlay, onTransportStop, onPanic, onChanged;
-    ArrangementTimeline()
+    explicit ArrangementTimeline(std::shared_ptr<VideoState> s) : state(std::move(s))
     {
         addAndMakeVisible(playButton); addAndMakeVisible(pauseButton);
         addAndMakeVisible(stopButton); addAndMakeVisible(panicButton);
@@ -2288,17 +2288,19 @@ public:
         }
         for(int track=0;track<4;++track){
             const int y=top+track*rowH;
-            g.setColour(trackMuted[(size_t)track]?juce::Colour(0xff343b34):juce::Colour(0xff202a20));
+            const bool muted=state->trackMuted[(size_t)track].load();
+            const int muteCC=state->trackMuteCC[(size_t)track].load();
+            g.setColour(muted?juce::Colour(0xff343b34):juce::Colour(0xff202a20));
             g.fillRoundedRectangle(4.0f,(float)y+2.0f,(float)header-4.0f,(float)rowH-4.0f,4.0f);
             g.setColour(ReadableLookAndFeel::white());g.setFont(ReadableLookAndFeel::uiFont(12.0f,juce::Font::bold));
             g.drawText("PISTE "+juce::String(track+1),10,y+3,72,17,juce::Justification::centredLeft);
-            g.setFont(ReadableLookAndFeel::uiFont(10.0f));g.setColour(trackMuted[(size_t)track]?juce::Colours::orange:ReadableLookAndFeel::neon());
-            g.drawText(trackMuted[(size_t)track]?"MUTE":"ON",10,y+20,50,13,juce::Justification::centredLeft);
+            g.setFont(ReadableLookAndFeel::uiFont(10.0f));g.setColour(muted?juce::Colours::orange:ReadableLookAndFeel::neon());
+            g.drawText((muted?"MUTE":"ON")+juce::String("  CC ")+(muteCC<0?juce::String("--"):juce::String(muteCC)),10,y+20,78,13,juce::Justification::centredLeft);
             for(int bar=0;bar<16;++bar){
                 const int x=gridX+juce::roundToInt(bar*barW), right=gridX+juce::roundToInt((bar+1)*barW);
                 g.setColour(juce::Colour(0xff111811));g.fillRect(x+1,y+3,right-x-2,rowH-6);
                 if(blocks[(size_t)track][(size_t)bar]){
-                    g.setColour(trackMuted[(size_t)track]?juce::Colour(0xff596459):juce::Colour(0xff247b36));
+                    g.setColour(muted?juce::Colour(0xff596459):juce::Colour(0xff247b36));
                     g.fillRoundedRectangle((float)x+2,(float)y+5,(float)(right-x-4),(float)rowH-10,4.0f);
                     g.setColour(juce::Colours::white);g.setFont(ReadableLookAndFeel::uiFont(10.0f));
                     g.drawText("RIFF "+juce::String(track+1),(float)x+4,(float)y+7,(float)(right-x-8),(float)rowH-14,juce::Justification::centred);
@@ -2326,11 +2328,14 @@ public:
         const int header=92,top=38,rowH=42,gridX=header+8,usable=juce::jmax(1,getWidth()-gridX-12);
         if(e.position.x<header && e.position.y>=top){
             const int track=juce::jlimit(0,3,(int)((e.position.y-top)/rowH));
-            trackMuted[(size_t)track]=!trackMuted[(size_t)track];repaint();if(onChanged)onChanged();return;
+            state->trackMuted[(size_t)track].store(!state->trackMuted[(size_t)track].load());repaint();if(onChanged)onChanged();return;
         }
         if(e.position.x<gridX||e.position.y<top)return;
         const int bar=juce::jlimit(0,15,(int)((e.position.x-gridX)/(float)usable*16.0f));
         const int track=juce::jlimit(0,3,(int)((e.position.y-top)/rowH));
+        if(e.position.x<header && e.position.y>=top && e.mods.isRightButtonDown()){
+            state->learnTrackMute.store(track);repaint();return;
+        }
         if(e.mods.isRightButtonDown()){
             blocks[(size_t)track][(size_t)bar]=false;
             repaint();if(onChanged)onChanged();return;
@@ -2356,7 +2361,7 @@ public:
 private:
     juce::TextButton playButton,pauseButton,stopButton,panicButton,loopButton;
     std::array<std::array<bool,16>,4> blocks{};
-    std::array<bool,4> trackMuted{{false,false,false,false}};
+    std::shared_ptr<VideoState> state;
     bool playing=false,paused=false,loopEnabled=false,loopSelecting=false;
     int loopStart=0,loopEnd=0;
 };
@@ -3484,7 +3489,7 @@ private:
         auto si=settings->getValue("input"),so=settings->getValue("output");for(int i=0;i<ins.size();++i)if(ins.getReference(i).identifier==si)inputBox.setSelectedId(i+2,juce::dontSendNotification);for(int i=0;i<outs.size();++i)if(outs.getReference(i).identifier==so)outputBox.setSelectedId(i+2,juce::dontSendNotification);if(si.isNotEmpty())router.openInput(si);if(so.isNotEmpty())router.openOutput(so);}
     void selectInput(){int i=inputBox.getSelectedId()-2;if(i>=0&&i<ins.size()){auto d=ins.getReference(i);router.openInput(d.identifier);settings->setValue("input",d.identifier);settings->saveIfNeeded();}}
     void selectOutput(){int i=outputBox.getSelectedId()-2;if(i>=0&&i<outs.size()){auto d=outs.getReference(i);router.openOutput(d.identifier);settings->setValue("output",d.identifier);settings->saveIfNeeded();}}
-    std::shared_ptr<VideoState> state;MidiRouter router;MarkerTimeline timeline;PinnedWaveform pinnedWaveform; ArrangementTimeline arrangementTimeline;std::unique_ptr<VideoOutputView> videoView;juce::Viewport timelineViewport;juce::ThreadPool waveformJobs{1};juce::ThreadPool clipJobs{1};
+    std::shared_ptr<VideoState> state;MidiRouter router;MarkerTimeline timeline;PinnedWaveform pinnedWaveform; ArrangementTimeline arrangementTimeline{state};std::unique_ptr<VideoOutputView> videoView;juce::Viewport timelineViewport;juce::ThreadPool waveformJobs{1};juce::ThreadPool clipJobs{1};
     std::shared_ptr<ClipPreloadFeedback> preloadFeedback = std::make_shared<ClipPreloadFeedback>();
     double clipDuration = 2.0;
     double preloadProgressValue = 0.0;
