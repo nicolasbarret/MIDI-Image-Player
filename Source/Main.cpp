@@ -3039,13 +3039,7 @@ public:
     }
     void openMarkerEditor() {
         if(!markerEditorWindow) {
-            markerVideoChoice.clear(juce::dontSendNotification);
-            markerVideoChoice.addItem("Vidéo principale : "+state->file.getFileName(),1);
-            if(videoView) {
-                auto paths=videoView->getAdditionalVideoTrackPaths();
-                for(int i=0;i<paths.size();++i) markerVideoChoice.addItem("Vidéo "+juce::String(i+2)+" : "+juce::File(paths[i]).getFileName(),i+2);
-            }
-            markerVideoChoice.setSelectedId(1,juce::dontSendNotification);
+            refreshMarkerVideoChoices();
             auto* content=new MarkerEditorContent(markerVideoChoice,timelineViewport,pinnedWaveform,
                 addMarker,eraseMarker,autoMarkerButton,detectionMode,detectionSensitivity,noteChoice,
                 octaveChoice,clipDurationChoice,preloadClipButton,preloadAllButton,unloadAllButton,
@@ -3061,28 +3055,27 @@ public:
         markerEditorWindow->toFront(true);
     }
     void refreshMarkerVideoChoices() {
-        const auto selectedPath=state->file.getFullPathName();
-        markerVideoChoice.clear(juce::dontSendNotification);
-        int selectedId=1;
-        if(selectedPath.isNotEmpty()) markerVideoChoice.addItem("Vidéo principale : "+juce::File(selectedPath).getFileName(),1);
+        markerVideoFiles.clear();
+        const auto primary=state->file;
+        if(primary.existsAsFile()) markerVideoFiles.add(primary);
         if(videoView) {
             auto paths=videoView->getAdditionalVideoTrackPaths();
-            for(int i=0;i<paths.size();++i) {
-                const int id=i+2;
-                markerVideoChoice.addItem("Vidéo "+juce::String(id)+" : "+juce::File(paths[i]).getFileName(),id);
+            for(const auto& path:paths) {
+                juce::File file(path);
+                if(file.existsAsFile() && !markerVideoFiles.contains(file)) markerVideoFiles.add(file);
             }
         }
-        markerVideoChoice.setSelectedId(selectedId,juce::dontSendNotification);
+        markerVideoChoice.clear(juce::dontSendNotification);
+        for(int i=0;i<markerVideoFiles.size();++i)
+            markerVideoChoice.addItem((i==0?"Vidéo principale : ":"Vidéo "+juce::String(i+1)+" : ")+markerVideoFiles[i].getFileName(),i+1);
+        markerVideoChoice.setSelectedId(1,juce::dontSendNotification);
     }
     void selectMarkerVideo() {
-        const int id=markerVideoChoice.getSelectedId();
-        if(id<=1 || !videoView)return;
-        auto paths=videoView->getAdditionalVideoTrackPaths();
-        const int index=id-2;
-        if(index>=0 && index<paths.size()) {
-            const juce::File selected(paths[index]);
-            if(selected.existsAsFile()) loadVideo(selected);
-        }
+        const int index=markerVideoChoice.getSelectedId()-1;
+        if(index<0 || index>=markerVideoFiles.size())return;
+        const juce::File selected=markerVideoFiles[index];
+        if(selected.existsAsFile() && selected.getFullPathName()!=state->file.getFullPathName())
+            loadVideo(selected);
     }
     void openRiffEditor(int trackIndex) {
         const int index=juce::jlimit(0,3,trackIndex);
@@ -3111,7 +3104,7 @@ public:
         videoView->setBounds(previewArea.removeFromTop(previewHeight));
         auto videoSettings=previewArea.removeFromTop(62);
         auto videoSettingsTop=videoSettings.removeFromTop(29);
-        videoStatus.setBounds(videoSettingsTop.removeFromLeft(160));
+        videoSettingsTop.removeFromLeft(160);
         localMuteButton.setBounds(videoSettingsTop.removeFromLeft(115).reduced(2,0));
         auto videoSettingsBottom=videoSettings.removeFromTop(29);
         videoReleaseButton.setBounds(videoSettingsBottom.removeFromLeft(115).reduced(2,0));
@@ -3791,7 +3784,7 @@ private:
     juce::TextButton newProject,openProject,saveProject,saveAsProject,riffButton,effectsButton;
     std::array<std::unique_ptr<RiffSequencerWindow>,4> riffWindows;
      std::unique_ptr<juce::DocumentWindow> encodingDiagnosticWindow;
-     juce::TextButton fileMenuButton,effectsMenuButton,settingsMenuButton,markerEditorButton;\n     juce::ComboBox markerVideoChoice;\n     std::unique_ptr<juce::DocumentWindow> markerEditorWindow;
+     juce::TextButton fileMenuButton,effectsMenuButton,settingsMenuButton,markerEditorButton;\n     juce::ComboBox markerVideoChoice;\n     juce::Array<juce::File> markerVideoFiles;\n     std::unique_ptr<juce::DocumentWindow> markerEditorWindow;
      juce::Label volumeLabel;
      juce::Slider volumeSlider;
     std::array<juce::Label,EffectCount> effectNameLabels;
