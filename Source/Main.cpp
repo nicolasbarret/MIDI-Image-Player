@@ -2178,7 +2178,7 @@ public:
         codePointLabel.setText(byCodePoint, juce::dontSendNotification);
         literalLabel.setText(byLiteral, juce::dontSendNotification);
         for (auto* label : { &utf8Label, &codePointLabel, &literalLabel }) {
-            label->setFont(juce::Font(juce::FontOptions("Tahoma", 19.0f)));
+            label->setFont(juce::Font(juce::FontOptions("Tahoma", 19.0f, juce::Font::plain)));
             label->setColour(juce::Label::textColourId, juce::Colours::white);
             label->setJustificationType(juce::Justification::centredLeft);
         }
@@ -2187,7 +2187,7 @@ public:
         g.fillAll(juce::Colour(0xff202020)); g.setColour(juce::Colours::white);
         g.setFont(juce::Font(juce::FontOptions("Tahoma", 15.0f, juce::Font::bold)));
         g.drawText("TEST D'ENCODAGE WINDOWS / JUCE", 18, 12, getWidth()-36, 28, juce::Justification::centredLeft);
-        g.setFont(juce::Font(juce::FontOptions("Tahoma", 13.0f)));
+        g.setFont(juce::Font(juce::FontOptions("Tahoma", 13.0f, juce::Font::plain)));
         g.drawText("A. Decode depuis des octets UTF-8 explicites", 18, 52, getWidth()-36, 22, juce::Justification::centredLeft);
         g.drawText("B. Construction directe avec le code Unicode U+00E9", 18, 116, getWidth()-36, 22, juce::Justification::centredLeft);
         g.drawText("C. Litteral C++ UTF-8", 18, 180, getWidth()-36, 22, juce::Justification::centredLeft);
