@@ -3072,6 +3072,7 @@ public:
     }
     void switchMarkerFile(const juce::File& selected) {
         if(!selected.existsAsFile())return;
+        if(!markerVideoFiles.contains(selected)) markerVideoFiles.add(selected);
         if(activeMarkerVideoPath.isEmpty()) activeMarkerVideoPath=state->file.getFullPathName();
         if(activeMarkerVideoPath.isNotEmpty()) markersByVideo[activeMarkerVideoPath]=snapshotMarkers();
         MarkerSnapshot next{};
@@ -3168,7 +3169,7 @@ public:
         
         a.removeFromTop(5);auto preloadRow=a.removeFromTop(24);
         
-        a.removeFromTop(5);a.removeFromTop(4);arrangementTimeline.setBounds(a.removeFromTop(220));timelineViewport.setBounds(0,0,0,0);timeline.setSize(1,timeline.requiredHeight());a.removeFromTop(8);
+        a.removeFromTop(5);a.removeFromTop(4);arrangementTimeline.setBounds(a.removeFromTop(220));timeline.setSize(1,timeline.requiredHeight());a.removeFromTop(8);
         outputButton.setBounds(a.removeFromTop(38).withWidth(250));
     }
 private:
