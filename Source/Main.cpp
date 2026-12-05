@@ -3070,12 +3070,27 @@ public:
             markerVideoChoice.addItem((i==0?"Vidéo principale : ":"Vidéo "+juce::String(i+1)+" : ")+markerVideoFiles[i].getFileName(),i+1);
         markerVideoChoice.setSelectedId(1,juce::dontSendNotification);
     }
+    void switchMarkerFile(const juce::File& selected) {
+        if(!selected.existsAsFile())return;
+        if(activeMarkerVideoPath.isEmpty()) activeMarkerVideoPath=state->file.getFullPathName();
+        if(activeMarkerVideoPath.isNotEmpty()) markersByVideo[activeMarkerVideoPath]=snapshotMarkers();
+        MarkerSnapshot next{};
+        auto found=markersByVideo.find(selected.getFullPathName());
+        if(found!=markersByVideo.end()) next=found->second;
+        {
+            const juce::ScopedLock sl(state->lock);
+            state->markers=next;
+        }
+        activeMarkerVideoPath=selected.getFullPathName();
+        resetMarkerHistory();
+        loadVideo(selected);
+    }
     void selectMarkerVideo() {
         const int index=markerVideoChoice.getSelectedId()-1;
         if(index<0 || index>=markerVideoFiles.size())return;
         const juce::File selected=markerVideoFiles[index];
         if(selected.existsAsFile() && selected.getFullPathName()!=state->file.getFullPathName())
-            loadVideo(selected);
+            switchMarkerFile(selected);
     }
     void openRiffEditor(int trackIndex) {
         const int index=juce::jlimit(0,3,trackIndex);
@@ -3158,6 +3173,8 @@ public:
     }
 private:
     using MarkerSnapshot = std::array<std::vector<double>,MaxNotes>;
+    std::map<juce::String,MarkerSnapshot> markersByVideo;
+    juce::String activeMarkerVideoPath;
     MarkerSnapshot markerHistoryCurrent{};
     std::deque<MarkerSnapshot> markerUndoHistory, markerRedoHistory;
     bool markerHistoryInitialized=false;
@@ -3177,6 +3194,7 @@ private:
         markerHistoryInitialized=true;
     }
     void persistMarkerSnapshot(const MarkerSnapshot& snapshot) {
+        if(activeMarkerVideoPath.isNotEmpty()) markersByVideo[activeMarkerVideoPath]=snapshot;
         {
             const juce::ScopedLock sl(state->lock);
             state->markers=snapshot;
@@ -3281,7 +3299,7 @@ private:
             writeRecoveryProject();projectDirty=false;nextAutoSaveMs=juce::Time::getMillisecondCounter()+3000;
         }
     }
-    void chooseVideo(){chooser=std::make_unique<juce::FileChooser>(juce::String::fromUTF8(u8"Choisir une vid\u00e9o"),juce::File(),"*.mp4;*.mov;*.m4v;*.avi;*.wmv");chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[this](const juce::FileChooser& c){auto f=c.getResult();if(f.existsAsFile())loadVideo(f);chooser.reset();});}
+    void chooseVideo(){chooser=std::make_unique<juce::FileChooser>(juce::String::fromUTF8(u8"Choisir une vid\u00e9o"),juce::File(),"*.mp4;*.mov;*.m4v;*.avi;*.wmv");chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[this](const juce::FileChooser& c){auto f=c.getResult();if(f.existsAsFile())switchMarkerFile(f);chooser.reset();});}
     void startWaveformAnalysis(bool assignMarkers)
     {
         juce::File source;{const juce::ScopedLock sl(state->lock);source=state->file;}
@@ -3339,6 +3357,7 @@ private:
         setPreloadMessage(juce::String::fromUTF8(u8"D\u00e9tection ajout\u00e9e sans effacer les portions pr\u00e9c\u00e9dentes. Pr\u00e9charge les notes n\u00e9cessaires."));
     }
     void loadVideo(const juce::File& f){
+        activeMarkerVideoPath=f.getFullPathName();
         videoStatus.setText("Chargement de : "+f.getFileName(),juce::dontSendNotification);
         if(f.existsAsFile()){
             {const juce::ScopedLock sl(state->lock);state->file=f;state->duration=0.0;state->playhead=0.0;state->pendingTriggers.clear();}
@@ -3545,6 +3564,18 @@ private:
         juce::Array<juce::var> all;
         for(int i=0;i<MaxNotes;++i) all.add(markerString(state->markers[(size_t)i]));
         obj->setProperty("markers",all);
+        auto savedMarkerSets=markersByVideo;
+        if(activeMarkerVideoPath.isNotEmpty()) savedMarkerSets[activeMarkerVideoPath]=snapshotMarkers();
+        juce::Array<juce::var> markerSetArray;
+        for(const auto& entry:savedMarkerSets) {
+            auto* markerSet=new juce::DynamicObject();
+            markerSet->setProperty("path",entry.first);
+            juce::Array<juce::var> markerValues;
+            for(const auto& noteMarkers:entry.second) markerValues.add(markerString(noteMarkers));
+            markerSet->setProperty("markers",markerValues);
+            markerSetArray.add(juce::var(markerSet));
+        }
+        obj->setProperty("markerSets",markerSetArray);
         obj->setProperty("octaveCount",state->octaveCount);
         for(int track=0;track<4;++track) {
             juce::String riffPattern, riffLengths;
@@ -3605,6 +3636,19 @@ private:
         auto data=juce::JSON::parse(file.loadFileAsString());
         if(!data.isObject()){videoStatus.setText(juce::String::fromUTF8(u8"Projet illisible ou endommag\u00e9"),juce::dontSendNotification);return;}
         auto* obj=data.getDynamicObject();auto markers=obj->getProperty("markers");
+        markersByVideo.clear();
+        auto savedMarkerSets=obj->getProperty("markerSets");
+        if(savedMarkerSets.isArray()) for(int setIndex=0;setIndex<savedMarkerSets.size();++setIndex) {
+            auto* markerSet=savedMarkerSets[setIndex].getDynamicObject();
+            if(!markerSet)continue;
+            const auto path=markerSet->getProperty("path").toString();
+            auto values=markerSet->getProperty("markers");
+            if(path.isEmpty() || !values.isArray())continue;
+            MarkerSnapshot snapshot{};
+            for(int note=0;note<MaxNotes;++note)
+                if(note<values.size())snapshot[(size_t)note]=parseMarkers(values[note].toString());
+            markersByVideo[path]=std::move(snapshot);
+        }
         const double savedClipDuration = obj->hasProperty("clipDuration")
                                            ? (double) obj->getProperty("clipDuration") : 2.0;
         clipDuration = juce::jlimit(0.2, 8.0, savedClipDuration);
@@ -3688,6 +3732,7 @@ private:
         else videoStatus.setText(juce::String::fromUTF8(u8"Projet charg\u00e9 : ")+file.getFileName(),juce::dontSendNotification);
     }
     void newProjectAction(){
+        markersByVideo.clear();activeMarkerVideoPath.clear();markerVideoFiles.clear();
         {const juce::ScopedLock sl(state->lock);
             for(auto& m:state->markers)m.clear();
             state->file={};state->duration=0;state->playhead=0;state->pendingTriggers.clear();state->pendingNoteOffs.clear();
@@ -3729,6 +3774,7 @@ private:
     void saveMarkers(int changedNote = -1)
     {
         const auto current=snapshotMarkers();
+        if(activeMarkerVideoPath.isNotEmpty()) markersByVideo[activeMarkerVideoPath]=current;
         if(!markerHistoryInitialized) {
             markerHistoryCurrent=current;
             markerHistoryInitialized=true;
