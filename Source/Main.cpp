@@ -2398,9 +2398,9 @@ public:
                 }
             }
         }
-        const bool showLoop=state->arrangementLoopEnabled.load();
-        const int shownLoopStart=juce::jlimit(0,15,state->arrangementLoopStart.load());
-        const int shownLoopEnd=juce::jlimit(shownLoopStart+1,16,state->arrangementLoopEnd.load());
+        const bool showLoop=loopSelecting || state->arrangementLoopEnabled.load();
+        const int shownLoopStart=loopSelecting?loopStart:juce::jlimit(0,15,state->arrangementLoopStart.load());
+        const int shownLoopEnd=loopSelecting?loopEnd:juce::jlimit(shownLoopStart+1,16,state->arrangementLoopEnd.load());
         if(showLoop && shownLoopEnd>shownLoopStart){
             const float x1=(float)gridX+shownLoopStart*barW,x2=(float)gridX+shownLoopEnd*barW;
             g.setColour(ReadableLookAndFeel::neon().withAlpha(0.13f));g.fillRect(x1,(float)top,x2-x1,(float)(4*rowH));
@@ -2419,8 +2419,10 @@ public:
         paused=state->riffPaused.load();
         loopEnabled=state->arrangementLoopEnabled.load();
         loopButton.setToggleState(loopEnabled,juce::dontSendNotification);
-        loopStart=state->arrangementLoopStart.load();
-        loopEnd=state->arrangementLoopEnd.load();
+        if(!loopSelecting) {
+            loopStart=state->arrangementLoopStart.load();
+            loopEnd=state->arrangementLoopEnd.load();
+        }
         repaint();
     }
     void resized() override
