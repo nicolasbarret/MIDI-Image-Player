@@ -2839,7 +2839,7 @@ public:
                 const auto file=fc.getResult();
                 if(file.existsAsFile()&&!videoView->addVideoTrack(file))
                     juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,"Video","Impossible de charger cette piste video.");
-                else if(file.existsAsFile()){videoStatus.setText("Pistes video : "+juce::String(videoView->videoTrackCount()),juce::dontSendNotification);markProjectDirty();arrangementTimeline.repaint();if(markerEditorWindow)refreshMarkerVideoChoices();}
+                else if(file.existsAsFile()){videoStatus.setText("Pistes video : "+juce::String(videoView->videoTrackCount()),juce::dontSendNotification);markProjectDirty();arrangementTimeline.repaint();refreshMarkerVideoChoices();}
             });
         };
         play.setButtonText("PLAY");play.onClick=[this]{ensureOutputWindow();outputWindow->setVisible(true);outputWindow->toFront(true);auto result=outputWindow->playVideo();videoStatus.setText(result,juce::dontSendNotification);};
@@ -3140,12 +3140,21 @@ public:
                 if(file.existsAsFile() && !markerVideoFiles.contains(file)) markerVideoFiles.add(file);
             }
         }
+        midiVideoChoice.clear(juce::dontSendNotification);
         for(int i=0;i<4;++i) {
             auto& button=markerVideoButtons[(size_t)i];
             const bool available=i<markerVideoFiles.size();
             button.setVisible(available);button.setEnabled(available);
             button.setButtonText(available?("VIDÉO "+juce::String(i+1)+" | "+markerVideoFiles[i].getFileName()):"VIDÉO "+juce::String(i+1)+" | Indisponible");
             button.setToggleState(available && markerVideoFiles[i].getFullPathName()==activeMarkerVideoPath,juce::dontSendNotification);
+            if(available)midiVideoChoice.addItem("Vidéo "+juce::String(i+1),i+1);
+        }
+        if(!markerVideoFiles.isEmpty()) {
+            const int selected=juce::jlimit(0,markerVideoFiles.size()-1,settings->getIntValue("midiVideoTrack",1)-1);
+            midiVideoChoice.setSelectedId(selected+1,juce::dontSendNotification);
+            videoView->setSelectedVideoTrack(selected);
+            if(markerVideoFiles[selected].getFullPathName()!=activeMarkerVideoPath)
+                switchMarkerFile(markerVideoFiles[selected]);
         }
     }
     void switchMarkerFile(const juce::File& selected) {
