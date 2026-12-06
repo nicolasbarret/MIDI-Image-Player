@@ -320,7 +320,7 @@ public:
                     if(distance<best){best=distance;foundNote=note;foundIndex=i;}
                 }
             }
-            if(foundNote>=0)state->markers[(size_t)foundNote].erase(state->markers[(size_t)foundNote].begin()+(std::ptrdiff_t)foundIndex);
+            if(foundNote>=0)state->markers[(size_t)foundNote].erase(state->markers[(size_t)foundNote].begin()+foundIndex);
         }
         if(foundNote<0)return false;
         selectedMarkerTime=-1.0;dragging=false;dragIndex=-1;
@@ -3108,7 +3108,7 @@ public:
             markerEditorWindow->setUsingNativeTitleBar(true);
             markerEditorWindow->setContentOwned(content,true);
             markerEditorWindow->setResizable(true,true);
-            markerEditorWindow->setResizeLimits(1050,760,juce::Component::unknown,juce::Component::unknown);
+            markerEditorWindow->setResizeLimits(1050,760,10000,10000);
             markerEditorWindow->centreWithSize(1500,1050);
         }
         markerEditorWindow->setVisible(true);
