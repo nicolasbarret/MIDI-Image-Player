@@ -102,6 +102,7 @@ struct VideoState {
     double duration=0.0, playhead=0.0;
     std::deque<int> pendingTriggers;
     std::deque<int> pendingNoteOffs;
+    int lastPlayedNote = -1;
     bool fadeVideoOnNoteOff = false;
     bool fadeAudioOnNoteOff = false;
     int fadeVideoDurationMs = 300;
@@ -211,6 +212,7 @@ private:
                 const int clipIndex=midiNote-24; // MIDI Do1 is note 24
                 if(clipIndex>=0 && clipIndex<state->octaveCount*PitchCount) {
                     auto& list=state->markers[(size_t)clipIndex];
+                    state->lastPlayedNote=clipIndex;
                     if(!list.empty()) {
                         double chosen=list.front(), best=std::abs(chosen-state->playhead);
                         for(double t:list){double d=std::abs(t-state->playhead);if(d<best){best=d;chosen=t;}}
@@ -3039,6 +3041,7 @@ public:
             if(on) {
                 if(index>=state->octaveCount*PitchCount)return;
                 auto& markers=state->markers[(size_t)index];
+                state->lastPlayedNote=index;
                 if(markers.empty())return;
                 double chosen=markers.front(),best=std::abs(chosen-state->playhead);
                 for(double t:markers){const double d=std::abs(t-state->playhead);if(d<best){best=d;chosen=t;}}
@@ -3056,7 +3059,7 @@ public:
     bool keyPressed(const juce::KeyPress& key,juce::Component*) override {
         if(key.getKeyCode()==juce::KeyPress::deleteKey && markerEditorWindow && markerEditorWindow->isVisible()) {
             if(dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent())!=nullptr)return false;
-            return timeline.deleteSelectedMarker();
+            return deleteLastPlayedNoteMarker();
         }
         if(!pcKeyboardButton.getToggleState())return false;
         if(dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent())!=nullptr)return false;
@@ -3144,7 +3147,7 @@ public:
         activeMarkerVideoPath=selected.getFullPathName();activeMarkerVideoFile=selected;
         resetMarkerHistory();
         markerPreview.stop();markerPreview.unload();
-        if(markerPreview.load(selected)){markerPreview.setMuted(true);markerPreview.setOutputVisible(true);}
+        if(markerPreview.load(selected)){markerPreview.setMuted(true);markerPreview.setOutputVisible(true);markerPreview.setVisible(true);}
         timeline.setDuration(60.0);timeline.setWaveform({});timeline.repaint();
         startWaveformAnalysis(false);
         for(int i=0;i<4;++i)markerVideoButtons[(size_t)i].setToggleState(i<markerVideoFiles.size() && markerVideoFiles[i]==selected,juce::dontSendNotification);
@@ -3154,6 +3157,21 @@ public:
         if(index<0 || index>=markerVideoFiles.size())return;
         const juce::File selected=markerVideoFiles[index];
         if(selected.existsAsFile() && selected.getFullPathName()!=activeMarkerVideoPath)switchMarkerFile(selected);
+    }
+    bool deleteLastPlayedNoteMarker() {
+        int note=-1;
+        {
+            const juce::ScopedLock sl(state->lock);
+            note=state->lastPlayedNote;
+            if(note<0 || note>=MaxNotes)return false;
+            state->markers[(size_t)note].clear();
+            state->lastPlayedNote=-1;
+        }
+        saveMarkers(note);
+        timeline.repaint();
+        rebuildNoteChoice();
+        videoStatus.setText("Marqueurs effacés pour la dernière note jouée (Do1 + "+juce::String(note)+" demi-tons).",juce::dontSendNotification);
+        return true;
     }
     void compactMarkerNotes() {
         MarkerSnapshot compacted{};
