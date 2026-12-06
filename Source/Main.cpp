@@ -1894,8 +1894,7 @@ private:
         syncFile();
         updateArrangementVideoPlayback();
         if(previewEndMs!=0 && juce::Time::getMillisecondCounter()>=previewEndMs) {
-            sourceVideo.pause();
-
+            if(markerEditorMode)pauseSelectedVideo();else sourceVideo.pause();
             previewEndMs=0;
         }
     }
