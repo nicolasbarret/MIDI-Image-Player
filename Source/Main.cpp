@@ -3143,7 +3143,7 @@ public:
         MarkerSnapshot next{};
         auto found=markersByVideo.find(selected.getFullPathName());
         if(found!=markersByVideo.end())next=found->second;
-        {const juce::ScopedLock sl(state->lock);state->markers=next;state->playhead=0.0;state->duration=0.0;}
+        {const juce::ScopedLock sl(state->lock);state->markers=next;state->playhead=0.0;state->duration=0.0;state->lastPlayedNote=-1;}
         activeMarkerVideoPath=selected.getFullPathName();activeMarkerVideoFile=selected;
         resetMarkerHistory();
         markerPreview.stop();markerPreview.unload();
