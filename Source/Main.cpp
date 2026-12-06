@@ -2596,9 +2596,11 @@ private:
 
 class MarkerEditorWindow final : public juce::DocumentWindow {
 public:
-    explicit MarkerEditorWindow(juce::Colour background)
-        : juce::DocumentWindow("Éditeur de marqueurs",background,juce::DocumentWindow::allButtons) {}
-    void closeButtonPressed() override { setVisible(false); }
+    MarkerEditorWindow(juce::Colour background,std::function<void()> callback)
+        : juce::DocumentWindow("Éditeur de marqueurs",background,juce::DocumentWindow::allButtons),onClose(std::move(callback)) {}
+    void closeButtonPressed() override {setVisible(false);if(onClose)onClose();}
+private:
+    std::function<void()> onClose;
 };
 
 class MainView final : public juce::Component, private juce::Timer, private juce::KeyListener {
@@ -3106,13 +3108,25 @@ public:
                 preloadProgressBar,videoStatus);
             markerEditorContent=content;
             content->addKeyListener(this);
-            markerEditorWindow=std::make_unique<MarkerEditorWindow>(ReadableLookAndFeel::background());
+            markerEditorWindow=std::make_unique<MarkerEditorWindow>(ReadableLookAndFeel::background(),[this]{
+                if(videoView){
+                    if(auto* parent=videoView->getParentComponent())parent->removeChildComponent(videoView.get());
+                    videoView->setMarkerEditorMode(false);
+                    addAndMakeVisible(*videoView);
+                    resized();
+                }
+            });
             markerEditorWindow->setUsingNativeTitleBar(true);
             markerEditorWindow->setContentOwned(content,true);
             markerEditorWindow->setResizable(true,true);
             markerEditorWindow->setResizeLimits(1050,760,10000,10000);
             markerEditorWindow->centreWithSize(1500,1050);
         }
+        if(markerEditorContent && videoView->getParentComponent()!=markerEditorContent){
+            if(auto* parent=videoView->getParentComponent())parent->removeChildComponent(videoView.get());
+            markerEditorContent->addAndMakeVisible(*videoView);
+        }
+        videoView->setMarkerEditorMode(true);
         markerEditorWindow->setVisible(true);
         markerEditorWindow->toFront(true);
     }
