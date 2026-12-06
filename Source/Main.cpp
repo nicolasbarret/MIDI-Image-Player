@@ -1808,9 +1808,11 @@ public:
             return false;
         audioClipSource.setClip(pitchClass, clipPlayer.audioForClip(pitchClass),clipPlayer.audioRateForClip(pitchClass));
 
-        sourceVideo.pause();
-        sourceVideo.setOutputVisible(false);
-        sourceVideo.setVisible(false);
+        for(int i=0;i<videoTrackCount();++i)if(auto* player=videoPlayerAt(i)){
+            player->pause();
+            player->setVisible(false);
+            player->setOutputVisible(false);
+        }
         clipPlayer.setVisible(true);
         clipMode = true;
         return true;
