@@ -2855,7 +2855,7 @@ public:
         detectionSensitivity.setSelectedId(juce::jlimit(1,10,settings->getIntValue("detectionSensitivity",4)),juce::dontSendNotification);
         detectionSensitivity.onChange=[this]{settings->setValue("detectionSensitivity",detectionSensitivity.getSelectedId());settings->saveIfNeeded();};
         eraseMarker.setButtonText(juce::String::fromUTF8(u8"Gomme d\u00e9sactiv\u00e9e"));eraseMarker.setClickingTogglesState(true);eraseMarker.onClick=[this]{bool on=eraseMarker.getToggleState();eraseMarker.setButtonText(on?juce::String::fromUTF8(u8"Gomme activ\u00e9e : cliquer un rep\u00e8re"):juce::String::fromUTF8(u8"Gomme d\u00e9sactiv\u00e9e"));timeline.setEraseMode(on);};
-        for(int i=0;i<4;++i){markerVideoButtons[(size_t)i].setClickingTogglesState(true);markerVideoButtons[(size_t)i].onClick=[this,i]{selectMarkerVideo(i);};}
+        for(int i=0;i<4;++i){markerVideoButtons[(size_t)i].setClickingTogglesState(false);markerVideoButtons[(size_t)i].onClick=[this,i]{selectMarkerVideo(i);};}
         markerPreviewPlay.setButtonText("LECTURE");markerPreviewPlay.onClick=[this]{markerPreview.play();};
         markerPreviewPause.setButtonText("PAUSE");markerPreviewPause.onClick=[this]{markerPreview.pause();};
         markerPreviewStop.setButtonText("STOP");markerPreviewStop.onClick=[this]{markerPreview.stop();{const juce::ScopedLock sl(state->lock);state->playhead=0.0;}timeline.repaint();};
