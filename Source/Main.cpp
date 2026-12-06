@@ -3126,6 +3126,7 @@ public:
         if(markerEditorContent && videoView->getParentComponent()!=markerEditorContent){
             if(auto* parent=videoView->getParentComponent())parent->removeChildComponent(videoView.get());
             markerEditorContent->addAndMakeVisible(*videoView);
+            markerEditorContent->resized();
         }
         videoView->setMarkerEditorMode(true);
         markerEditorWindow->setVisible(true);
