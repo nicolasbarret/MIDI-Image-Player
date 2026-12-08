@@ -111,6 +111,7 @@ struct VideoState {
     std::array<std::atomic<int>,4> videoZoneEnd{{47,71,95,119}};
     std::array<std::atomic<int>,4> videoZoneColour{{0,1,2,3}};
     std::atomic<int> learnVideoZoneEdge{-1};
+    std::atomic<bool> videoZonesEnabled{false};
     int octaveCount=1;
     double duration=0.0, playhead=0.0;
     std::deque<int> pendingTriggers;
@@ -214,12 +215,15 @@ private:
                 }
             }
             auto mappedNote=[this](int midiNote) {
-                for(int track=0;track<4;++track) {const int a=state->videoZoneStart[(size_t)track].load(),b=state->videoZoneEnd[(size_t)track].load();const int low=juce::jmin(a,b),high=juce::jmax(a,b);if(midiNote>=low&&midiNote<=high)return track*MaxNotes+(midiNote-low);}
+                if(state->videoZonesEnabled.load()) {
+                    for(int track=0;track<4;++track) {const int a=state->videoZoneStart[(size_t)track].load(),b=state->videoZoneEnd[(size_t)track].load();const int low=juce::jmin(a,b),high=juce::jmax(a,b);if(midiNote>=low&&midiNote<=high)return track*MaxNotes+(midiNote-low);}
+                    return -1;
+                }
                 const int legacy=midiNote-24;if(legacy>=0&&legacy<state->octaveCount*PitchCount)return juce::jlimit(0,3,state->selectedMidiVideoTrack.load())*MaxNotes+legacy;return -1;
             };
             if(m.isNoteOn()) {
                 const int learn=state->learnVideoZoneEdge.load();
-                if(learn>=0&&learn<8){const int track=learn/2;if((learn%2)==0)state->videoZoneStart[(size_t)track].store(m.getNoteNumber());else state->videoZoneEnd[(size_t)track].store(m.getNoteNumber());state->learnVideoZoneEdge.store(-1);dispatch=true;}
+                if(learn>=0&&learn<8){const int track=learn/2;if((learn%2)==0)state->videoZoneStart[(size_t)track].store(m.getNoteNumber());else state->videoZoneEnd[(size_t)track].store(m.getNoteNumber());state->videoZonesEnabled.store(true);state->learnVideoZoneEdge.store(-1);dispatch=true;}
                 else {const int encoded=mappedNote(m.getNoteNumber());if(encoded>=0&&encoded<4*MaxNotes){const int track=encoded/MaxNotes,noteIndex=encoded%MaxNotes;
                     if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),encoded,true});}
                     auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];state->lastPlayedNote=noteIndex;
@@ -1695,7 +1699,7 @@ public:
     }
     void setMarkerEditorMode(bool v){markerEditorMode=v;resized();}
     void setSelectedVideoTrack(int i){state->selectedMidiVideoTrack.store(juce::jlimit(0,3,i));resized();}
-    void playSelectedVideo(){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load())){clipPlayer.stop();audioClipSource.stop();clipMode=false;clipPlayer.setVisible(false);p->setVisible(true);p->setOutputVisible(true);p->play();}}
+    void playSelectedVideo(){const int selected=juce::jlimit(0,videoTrackCount()-1,state->selectedMidiVideoTrack.load());if(auto* p=videoPlayerAt(selected)){clipPlayer.stop();audioClipSource.stop();clipMode=false;clipPlayer.setVisible(false);for(int i=0;i<videoTrackCount();++i)if(auto* other=videoPlayerAt(i)){if(i!=selected)other->pause();other->setVisible(i==selected || !markerEditorMode);other->setOutputVisible(true);}p->setVisible(true);p->setOutputVisible(true);p->play();}}
     void pauseSelectedVideo(){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))p->pause();}
     void stopSelectedVideo(){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))p->stop();}
     void seekSelectedVideo(double t){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))p->setPlayPosition(juce::jmax(0.0,t));}
@@ -1705,35 +1709,25 @@ public:
 
     juce::String play()
     {
-        syncFile();if(markerEditorMode){playSelectedVideo();return juce::String::fromUTF8(u8"Vidéo sélectionnée en lecture.");}
-        if (!loadedFile.existsAsFile() && additionalVideoTracks.empty())
+        syncFile();if (!loadedFile.existsAsFile() && additionalVideoTracks.empty())
             return juce::String::fromUTF8(u8"Aucune vid\u00e9o charg\u00e9e.");
         if (loadedFile.existsAsFile() && !sourceVideo.isAvailable())
             return sourceVideo.errorMessage();
 
-        clipPlayer.stop();
-        audioClipSource.stop();
-         clipPlayer.setVisible(false);
-        sourceVideo.setVisible(true);
-        sourceVideo.setOutputVisible(true);
-        audioClipSource.stop();
-
-        sourceVideo.play();
-        for(auto& track:additionalVideoTracks)track->play();
+        playSelectedVideo();
         clipMode = false;
-        return sourceVideo.playbackDiagnostic();
+        if(auto* selected=videoPlayerAt(juce::jlimit(0,videoTrackCount()-1,state->selectedMidiVideoTrack.load())))return selected->playbackDiagnostic();
+        return juce::String::fromUTF8(u8"Aucune vidéo sélectionnée.");
     }
 
     void pause()
     {
-        if(markerEditorMode){pauseSelectedVideo();return;}
         if(clipMode){clipPlayer.pause();audioClipSource.pause();}
-        else{sourceVideo.pause();for(auto& track:additionalVideoTracks)track->pause();}
+        else pauseSelectedVideo();
     }
     void stop()
     {
-        if(markerEditorMode){stopSelectedVideo();clipPlayer.stop();audioClipSource.stop();return;}
-        sourceVideo.stop();for(auto& track:additionalVideoTracks)track->stop();clipPlayer.stop();audioClipSource.stop();
+        stopSelectedVideo();clipPlayer.stop();audioClipSource.stop();
     }
     bool addVideoTrack(const juce::File& file){
         if(!file.existsAsFile() || videoTrackCount()>=4)return false;
@@ -2345,13 +2339,14 @@ class MidiZonePanel final : public juce::Component, private juce::Timer {
 public:
  MidiZonePanel(std::shared_ptr<VideoState> s,juce::PropertiesFile& p,std::function<void()> changed):state(std::move(s)),settings(p),onChanged(std::move(changed)){
   const char* names[]={"Rouge","Bleu","Vert","Orange","Violet","Turquoise","Rose","Jaune citron"};
+  addAndMakeVisible(resetButton);resetButton.setButtonText(juce::String::fromUTF8(u8"Tout réinitialiser"));resetButton.onClick=[this]{state->learnVideoZoneEdge.store(-1);state->videoZonesEnabled.store(false);for(int i=0;i<4;++i){state->videoZoneStart[(size_t)i].store(24+i*24);state->videoZoneEnd[(size_t)i].store(47+i*24);settings.setValue("videoZoneStart"+juce::String(i+1),24+i*24);settings.setValue("videoZoneEnd"+juce::String(i+1),47+i*24);}settings.setValue("videoZonesEnabled",false);settings.saveIfNeeded();if(onChanged)onChanged();repaint();};
   for(int i=0;i<4;++i){auto n=(size_t)i;addAndMakeVisible(trackLabels[n]);addAndMakeVisible(startLabels[n]);addAndMakeVisible(endLabels[n]);addAndMakeVisible(startButtons[n]);addAndMakeVisible(endButtons[n]);addAndMakeVisible(colours[n]);trackLabels[n].setText("VIDEO "+juce::String(i+1),juce::dontSendNotification);startButtons[n].setButtonText("Apprendre debut");endButtons[n].setButtonText("Apprendre fin");startButtons[n].onClick=[this,i]{state->learnVideoZoneEdge.store(i*2);};endButtons[n].onClick=[this,i]{state->learnVideoZoneEdge.store(i*2+1);};for(int c=0;c<8;++c)colours[n].addItem(juce::String::fromUTF8(names[c]),c+1);colours[n].setSelectedId(state->videoZoneColour[n].load()+1,juce::dontSendNotification);colours[n].onChange=[this,i]{int v=colours[(size_t)i].getSelectedId()-1;state->videoZoneColour[(size_t)i].store(v);settings.setValue("videoZoneColour"+juce::String(i+1),v);settings.saveIfNeeded();refreshPalette();if(onChanged)onChanged();};}startTimerHz(10);refreshPalette();}
  void paint(juce::Graphics& g)override{g.fillAll(ReadableLookAndFeel::background());g.setColour(ReadableLookAndFeel::neon());g.setFont(ReadableLookAndFeel::uiFont(20,juce::Font::bold));g.drawText(juce::String::fromUTF8(u8"ZONES MIDI DU CLAVIER"),18,12,getWidth()-36,30,juce::Justification::centredLeft);g.setColour(ReadableLookAndFeel::white());g.setFont(ReadableLookAndFeel::uiFont(13));g.drawText(juce::String::fromUTF8(u8"Clique sur Apprendre puis joue une touche pour définir chaque limite."),18,44,getWidth()-36,24,juce::Justification::centredLeft);}
- void resized()override{auto a=getLocalBounds().reduced(18);a.removeFromTop(86);for(int i=0;i<4;++i){auto r=a.removeFromTop(48);trackLabels[(size_t)i].setBounds(r.removeFromLeft(92));startLabels[(size_t)i].setBounds(r.removeFromLeft(105));r.removeFromLeft(5);startButtons[(size_t)i].setBounds(r.removeFromLeft(125));r.removeFromLeft(8);endLabels[(size_t)i].setBounds(r.removeFromLeft(105));r.removeFromLeft(5);endButtons[(size_t)i].setBounds(r.removeFromLeft(125));r.removeFromLeft(8);colours[(size_t)i].setBounds(r.removeFromLeft(140));a.removeFromTop(8);}}
+ void resized()override{auto a=getLocalBounds().reduced(18);a.removeFromTop(78);resetButton.setBounds(a.removeFromTop(34).removeFromLeft(190));a.removeFromTop(8);for(int i=0;i<4;++i){auto r=a.removeFromTop(48);trackLabels[(size_t)i].setBounds(r.removeFromLeft(92));startLabels[(size_t)i].setBounds(r.removeFromLeft(105));r.removeFromLeft(5);startButtons[(size_t)i].setBounds(r.removeFromLeft(125));r.removeFromLeft(8);endLabels[(size_t)i].setBounds(r.removeFromLeft(105));r.removeFromLeft(5);endButtons[(size_t)i].setBounds(r.removeFromLeft(125));r.removeFromLeft(8);colours[(size_t)i].setBounds(r.removeFromLeft(140));a.removeFromTop(8);}}
 private:
  void refreshPalette(){for(int i=0;i<4;++i){auto c=videoZoneColour(state->videoZoneColour[(size_t)i].load());trackLabels[(size_t)i].setColour(juce::Label::textColourId,c);for(auto* b:{&startButtons[(size_t)i],&endButtons[(size_t)i]}){b->setColour(juce::TextButton::buttonColourId,c.withAlpha(.16f));b->setColour(juce::TextButton::textColourOffId,c.brighter(.3f));}}}
  void timerCallback()override{for(int i=0;i<4;++i){int a=state->videoZoneStart[(size_t)i].load(),b=state->videoZoneEnd[(size_t)i].load(),learn=state->learnVideoZoneEdge.load();startLabels[(size_t)i].setText(midiKeyName(a),juce::dontSendNotification);endLabels[(size_t)i].setText(midiKeyName(b),juce::dontSendNotification);startButtons[(size_t)i].setButtonText(learn==i*2?juce::String::fromUTF8(u8"Joue une touche..."):juce::String::fromUTF8("Apprendre debut"));endButtons[(size_t)i].setButtonText(learn==i*2+1?juce::String::fromUTF8(u8"Joue une touche..."):juce::String::fromUTF8("Apprendre fin"));if(learn<0){settings.setValue("videoZoneStart"+juce::String(i+1),a);settings.setValue("videoZoneEnd"+juce::String(i+1),b);}}settings.saveIfNeeded();}
- std::shared_ptr<VideoState> state;juce::PropertiesFile& settings;std::function<void()> onChanged;std::array<juce::Label,4> trackLabels,startLabels,endLabels;std::array<juce::TextButton,4> startButtons,endButtons;std::array<juce::ComboBox,4> colours;
+ std::shared_ptr<VideoState> state;juce::PropertiesFile& settings;std::function<void()> onChanged;juce::TextButton resetButton;std::array<juce::Label,4> trackLabels,startLabels,endLabels;std::array<juce::TextButton,4> startButtons,endButtons;std::array<juce::ComboBox,4> colours;
 };
 class MidiZoneWindow final:public juce::DocumentWindow{public:MidiZoneWindow(std::shared_ptr<VideoState>s,juce::PropertiesFile&p,std::function<void()> changed):DocumentWindow("Zones MIDI",ReadableLookAndFeel::background(),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MidiZonePanel(std::move(s),p,std::move(changed)),true);setResizable(true,true);centreWithSize(850,330);}void closeButtonPressed()override{setVisible(false);}};
 
@@ -3831,7 +3826,7 @@ private:
         {
             const juce::ScopedLock sl(state->lock);
             state->octaveCount=juce::jlimit(1,MaxOctaves,obj->hasProperty("octaveCount")?(int)obj->getProperty("octaveCount"):1);
-            for(int track=0;track<4;++track){state->videoZoneStart[(size_t)track].store(obj->hasProperty("videoZoneStart"+juce::String(track+1))?(int)obj->getProperty("videoZoneStart"+juce::String(track+1)):settings->getIntValue("videoZoneStart"+juce::String(track+1),24+track*24));state->videoZoneEnd[(size_t)track].store(obj->hasProperty("videoZoneEnd"+juce::String(track+1))?(int)obj->getProperty("videoZoneEnd"+juce::String(track+1)):settings->getIntValue("videoZoneEnd"+juce::String(track+1),47+track*24));state->videoZoneColour[(size_t)track].store(obj->hasProperty("videoZoneColour"+juce::String(track+1))?(int)obj->getProperty("videoZoneColour"+juce::String(track+1)):settings->getIntValue("videoZoneColour"+juce::String(track+1),track));}
+            for(int track=0;track<4;++track){state->videoZonesEnabled.store(obj->hasProperty("videoZonesEnabled")?(bool)obj->getProperty("videoZonesEnabled"):settings->getBoolValue("videoZonesEnabled",false));state->videoZoneStart[(size_t)track].store(obj->hasProperty("videoZoneStart"+juce::String(track+1))?(int)obj->getProperty("videoZoneStart"+juce::String(track+1)):settings->getIntValue("videoZoneStart"+juce::String(track+1),24+track*24));state->videoZoneEnd[(size_t)track].store(obj->hasProperty("videoZoneEnd"+juce::String(track+1))?(int)obj->getProperty("videoZoneEnd"+juce::String(track+1)):settings->getIntValue("videoZoneEnd"+juce::String(track+1),47+track*24));state->videoZoneColour[(size_t)track].store(obj->hasProperty("videoZoneColour"+juce::String(track+1))?(int)obj->getProperty("videoZoneColour"+juce::String(track+1)):settings->getIntValue("videoZoneColour"+juce::String(track+1),track));}
             octaveChoice.setSelectedId(state->octaveCount,juce::dontSendNotification);
             settings->setValue("octaveCount",state->octaveCount);
             for(int i=0;i<MaxNotes;++i) state->markers[(size_t)i]=(markers.isArray()&&i<markers.size())?parseMarkers(markers[i].toString()):std::vector<double>{};
