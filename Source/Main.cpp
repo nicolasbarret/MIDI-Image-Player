@@ -1675,7 +1675,7 @@ public:
         cancelPendingUpdate();
         sourceVideo.stop();
         sourceVideo.unload();
-        for(auto& track:additionalVideoTracks)track->stop();
+        for(auto& track:additionalVideoTracks)track.player->stop();
          audioDeviceManager.removeAudioCallback(&audioSourcePlayer);
         audioSourcePlayer.setSource(nullptr);
         audioMixer.removeAllInputs();
@@ -1734,19 +1734,19 @@ public:
             sourceVideo.play();
             return sourceVideo.isAvailable();
         }
-        auto track=std::make_unique<vlcplayer::VideoView>();
-        if(!track->isAvailable()||!track->load(file))return false;
-        addAndMakeVisible(*track);track->setOutputVisible(true);track->play();
-        additionalVideoTracks.push_back(std::move(track));additionalVideoFiles.add(file);resized();return true;
+        VideoTrackSlot slot;slot.id=file.getFullPathName();slot.file=file;slot.player=std::make_unique<vlcplayer::VideoView>();
+        if(!slot.player->isAvailable()||!slot.player->load(file))return false;
+        addAndMakeVisible(*slot.player);slot.player->setOutputVisible(true);slot.player->play();
+        additionalVideoTracks.push_back(std::move(slot));resized();return true;
     }
-    juce::StringArray getAdditionalVideoTrackPaths() const { juce::StringArray paths; for(const auto& file:additionalVideoFiles)paths.add(file.getFullPathName()); return paths; }
-    void clearAdditionalVideoTracks(){ for(auto& track:additionalVideoTracks){track->stop();removeChildComponent(track.get());} additionalVideoTracks.clear();additionalVideoFiles.clear();arrangementVideoPlaying.fill(false);resized(); }
+    juce::StringArray getAdditionalVideoTrackPaths() const { juce::StringArray paths; for(const auto& track:additionalVideoTracks)paths.add(track.file.getFullPathName()); return paths; }
+    void clearAdditionalVideoTracks(){ for(auto& track:additionalVideoTracks){track.player->stop();removeChildComponent(track.player.get());} additionalVideoTracks.clear();arrangementVideoPlaying.fill(false);resized(); }
     void clearPrimaryVideo(){sourceVideo.stop();sourceVideo.unload();loadedFile={};loadSucceeded=false;}
     int videoTrackCount()const{return 1+(int)additionalVideoTracks.size();}
 
     void panic()
     {
-        sourceVideo.stop();for(auto& track:additionalVideoTracks)track->stop();
+        sourceVideo.stop();for(auto& track:additionalVideoTracks)track.player->stop();
         clipPlayer.stop();
         audioClipSource.stop();
         timelineAudioSource.stop();
@@ -1912,7 +1912,7 @@ private:
         if(!transportPlaying) {
             if(arrangementPlaybackWasActive) {
                 sourceVideo.stop();
-                for(auto& track:additionalVideoTracks)track->stop();
+                for(auto& track:additionalVideoTracks)track.player->stop();
                 arrangementVideoPlaying.fill(false);
                 arrangementPlaybackWasActive=false;
                 arrangementTransportPaused=false;
@@ -1924,21 +1924,21 @@ private:
             if(arrangementPlaybackWasActive && !arrangementTransportPaused) {
                 if(arrangementVideoPlaying[0])sourceVideo.pause();
                 for(size_t i=0;i<additionalVideoTracks.size() && i<3;++i)
-                    if(arrangementVideoPlaying[i+1])additionalVideoTracks[i]->pause();
+                    if(arrangementVideoPlaying[i+1])additionalVideoTracks[i].player->pause();
                 arrangementTransportPaused=true;
             }
             return;
         }
         if(!arrangementPlaybackWasActive) {
             sourceVideo.stop();
-            for(auto& track:additionalVideoTracks)track->stop();
+            for(auto& track:additionalVideoTracks)track.player->stop();
             arrangementVideoPlaying.fill(false);
             arrangementPlaybackWasActive=true;
             lastArrangementBar=-1;
         } else if(arrangementTransportPaused) {
             if(arrangementVideoPlaying[0])sourceVideo.play();
             for(size_t i=0;i<additionalVideoTracks.size() && i<3;++i)
-                if(arrangementVideoPlaying[i+1])additionalVideoTracks[i]->play();
+                if(arrangementVideoPlaying[i+1])additionalVideoTracks[i].player->play();
             arrangementTransportPaused=false;
         }
         const int step=juce::jlimit(0,255,state->arrangementPositionStep.load());
@@ -1948,7 +1948,7 @@ private:
         for(int trackIndex=0;trackIndex<4;++trackIndex) {
             vlcplayer::VideoView* player=nullptr;
             if(trackIndex==0)player=&sourceVideo;
-            else if((size_t)(trackIndex-1)<additionalVideoTracks.size())player=additionalVideoTracks[(size_t)(trackIndex-1)].get();
+            else if((size_t)(trackIndex-1)<additionalVideoTracks.size())player=additionalVideoTracks[(size_t)(trackIndex-1)].player.get();
             const bool wanted=player!=nullptr &&
                 state->arrangementBlocks[(size_t)trackIndex][(size_t)bar].load() &&
                 !state->trackMuted[(size_t)trackIndex].load();
@@ -1995,8 +1995,8 @@ private:
     vlcplayer::VideoView* videoPlayerAt(int i)const{if(i==0)return const_cast<vlcplayer::VideoView*>(&sourceVideo);if(i>0&&(size_t)(i-1)<additionalVideoTracks.size())return additionalVideoTracks[(size_t)(i-1)].get();return nullptr;}
     std::shared_ptr<VideoState> state;
     vlcplayer::VideoView sourceVideo;
-    std::vector<std::unique_ptr<vlcplayer::VideoView>> additionalVideoTracks;
-    juce::Array<juce::File> additionalVideoFiles;
+    struct VideoTrackSlot { juce::String id; juce::File file; std::unique_ptr<vlcplayer::VideoView> player; };
+    std::vector<VideoTrackSlot> additionalVideoTracks;
     ClipFramePlayer clipPlayer;
     juce::File loadedFile;
     bool loadSucceeded = false;
