@@ -2532,10 +2532,10 @@ private:
     int loopStart=0,loopEnd=0;
 };
 
-class MarkerEditorContent final : public juce::Component {
+class MarkerEditorContent final : public juce::Component, private juce::Timer {
 public:
     ~MarkerEditorContent() override { setLookAndFeel(nullptr); }
-    MarkerEditorContent(juce::LookAndFeel& laf, std::array<juce::TextButton,4>& videoButtons,
+    MarkerEditorContent(std::shared_ptr<VideoState> s, juce::LookAndFeel& laf, std::array<juce::TextButton,4>& videoButtons,
         juce::Component& preview, juce::Component& previewPlay, juce::Component& previewPause,
         juce::Component& previewStop, juce::Viewport& viewport, juce::Component& waveform,
         juce::Component& add, juce::Component& erase, juce::Component& detect,
@@ -2544,7 +2544,7 @@ public:
         juce::Component& preloadAll, juce::Component& unload, juce::Component& clear,
         juce::Component& undo, juce::Component& redo, juce::Component& compact,
         juce::Component& progress, juce::Component& status)
-        : videoButtons(videoButtons), videoPreview(preview), playPreview(previewPlay),
+        : state(std::move(s)), videoButtons(videoButtons), videoPreview(preview), playPreview(previewPlay),
           pausePreview(previewPause), stopPreview(previewStop), timelineViewport(viewport), pinnedWaveform(waveform),
           addMarker(add), eraseMarker(erase), autoMarker(detect), detectionMode(mode),
           detectionSensitivity(sensitivity), noteChoice(note), octaveChoice(octave),
@@ -2560,6 +2560,7 @@ public:
             &undoMarkers,&redoMarkers,&compactMarkers,&videoStatus
         }}) addAndMakeVisible(*component);
         addAndMakeVisible(preloadProgress);addAndMakeVisible(zonesButton);zonesButton.setButtonText("Zones MIDI");zonesButton.onClick=[this]{if(onOpenZones)onOpenZones();};
+        addAndMakeVisible(detectedNoteLabel);detectedNoteLabel.setJustificationType(juce::Justification::centredLeft);detectedNoteLabel.setColour(juce::Label::backgroundColourId,juce::Colour(0xff172317));detectedNoteLabel.setColour(juce::Label::textColourId,juce::Colours::white);detectedNoteLabel.setText("MIDI : en attente d'une note",juce::dontSendNotification);startTimerHz(15);
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(ReadableLookAndFeel::background());
@@ -2578,6 +2579,7 @@ public:
         const int buttonWidth=juce::jmax(120,(selector.getWidth()-18)/4);
         for(int i=0;i<4;++i){auto b=selector.removeFromLeft(buttonWidth);videoButtons[(size_t)i].setBounds(b);if(i<3)selector.removeFromLeft(6);}
         area.removeFromTop(7);
+        detectedNoteLabel.setBounds(area.removeFromTop(28));area.removeFromTop(5);
         auto previewRow=area.removeFromTop(250);
         videoPreview.setBounds(previewRow.removeFromLeft(previewRow.getWidth()-250));
         previewRow.removeFromLeft(8);
@@ -2616,6 +2618,8 @@ public:
     }
     void setOpenZonesCallback(std::function<void()> callback){onOpenZones=std::move(callback);}
 private:
+    void timerCallback() override {const int note=state->lastDetectedMidiNote.load(),track=state->lastDetectedMidiTrack.load();const auto age=juce::Time::getMillisecondCounter()-state->lastDetectedMidiMs.load();if(note>=0&&track>=0&&age<1800){static const juce::Colour colours[]={juce::Colour(0xffff5555),juce::Colour(0xff5599ff),juce::Colour(0xff55dd77),juce::Colour(0xffffaa44)};detectedNoteLabel.setText("NOTE DÉTECTÉE : "+midiKeyName(note)+"   |   VIDÉO "+juce::String(track+1),juce::dontSendNotification);detectedNoteLabel.setColour(juce::Label::textColourId,colours[juce::jlimit(0,3,track)].brighter(.35f));}else detectedNoteLabel.setText("MIDI : en attente d'une note",juce::dontSendNotification);}
+    std::shared_ptr<VideoState> state;juce::Label detectedNoteLabel;
     std::array<juce::TextButton,4>& videoButtons;
     juce::Component& videoPreview; juce::Component& playPreview; juce::Component& pausePreview; juce::Component& stopPreview;
     juce::Viewport& timelineViewport;
@@ -3135,7 +3139,7 @@ public:
     void openMarkerEditor() {
         if(!markerEditorWindow) {
             refreshMarkerVideoChoices();
-            removeChildComponent(videoView.get());videoView->setMarkerEditorMode(true);auto* content=new MarkerEditorContent(readableLookAndFeel,markerVideoButtons,*videoView,
+            removeChildComponent(videoView.get());videoView->setMarkerEditorMode(true);auto* content=new MarkerEditorContent(state,readableLookAndFeel,markerVideoButtons,*videoView,
                 markerPreviewPlay,markerPreviewPause,markerPreviewStop,timelineViewport,pinnedWaveform,
                 addMarker,eraseMarker,autoMarkerButton,detectionMode,detectionSensitivity,noteChoice,
                 octaveChoice,clipDurationChoice,preloadClipButton,preloadAllButton,unloadAllButton,

@@ -82,7 +82,7 @@ struct Api
             !setTime || !setVolume || !setMute)
             return;
 
-        const char* args[] = { "--no-video-title-show", "--quiet", "--no-snapshot-preview", "--no-audio" };
+        const char* args[] = { "--no-video-title-show", "--quiet", "--no-snapshot-preview" };
         instance = newInstance(3, args);
     }
 
@@ -110,6 +110,7 @@ public:
     {
         setOpaque(true);
         player = Api::get().ready() ? Api::get().newPlayer(Api::get().instance) : nullptr;
+        if(player){Api::get().setMute(player,0);Api::get().setVolume(player,100);}
         startTimerHz(60);
     }
 
@@ -160,6 +161,7 @@ public:
             return false;
 
         Api::get().setMedia(player, media);
+        Api::get().setMute(player,0);Api::get().setVolume(player,100);
         loadedFile = file;
         pendingSeek = false;
         pendingSeekMs = 0;
