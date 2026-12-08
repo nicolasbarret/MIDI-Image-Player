@@ -2362,7 +2362,7 @@ public:
         const juce::String byCodePoint = juce::String("D") + accent + "part - R" + accent + "verb" + accent + "ration";
         const char utf8Bytes[] = { 'D', (char)0xc3, (char)0xa9, 'p', 'a', 'r', 't', 0 };
         const auto byUtf8 = juce::String::fromUTF8(utf8Bytes);
-        const auto byLiteral = juce::String(u8"D\u00e9part - R\u00e9verb\u00e9ration");
+        const auto byLiteral = juce::String::fromUTF8(u8"D\u00e9part - R\u00e9verb\u00e9ration");
         addAndMakeVisible(utf8Label); addAndMakeVisible(codePointLabel); addAndMakeVisible(literalLabel);
         utf8Label.setText(byUtf8, juce::dontSendNotification);
         codePointLabel.setText(byCodePoint, juce::dontSendNotification);
@@ -2560,7 +2560,7 @@ public:
             &octaveChoice,&clipDurationChoice,&preloadClip,&preloadAll,&unloadAll,&clearAll,
             &undoMarkers,&redoMarkers,&compactMarkers,&videoStatus
         }}) addAndMakeVisible(*component);
-        addAndMakeVisible(preloadProgress);
+        addAndMakeVisible(preloadProgress);addAndMakeVisible(zonesButton);zonesButton.setButtonText("Zones MIDI");zonesButton.onClick=[this]{if(onOpenZones)onOpenZones();};
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(ReadableLookAndFeel::background());
@@ -2573,6 +2573,7 @@ public:
     }
     void resized() override {
         auto area=getLocalBounds().reduced(16);
+        zonesButton.setBounds(getWidth()-184,8,150,30);
         area.removeFromTop(64);
         auto selector=area.removeFromTop(34);
         const int buttonWidth=juce::jmax(120,(selector.getWidth()-18)/4);
@@ -2624,7 +2625,7 @@ private:
     juce::Component& noteChoice; juce::Component& octaveChoice; juce::Component& clipDurationChoice;
     juce::Component& preloadClip; juce::Component& preloadAll; juce::Component& unloadAll;
     juce::Component& clearAll; juce::Component& undoMarkers; juce::Component& redoMarkers; juce::Component& compactMarkers;
-    juce::Component& preloadProgress; juce::Component& videoStatus;
+    juce::Component& preloadProgress; juce::Component& videoStatus;juce::TextButton zonesButton;std::function<void()> onOpenZones;
 };
 
 class MarkerEditorWindow final : public juce::DocumentWindow {
@@ -3140,7 +3141,7 @@ public:
                 octaveChoice,clipDurationChoice,preloadClipButton,preloadAllButton,unloadAllButton,
                 clearAllMarkersButton,undoMarkersButton,redoMarkersButton,compactMarkersButton,
                 preloadProgressBar,videoStatus);
-            markerEditorContent=content;
+            markerEditorContent=content;content->onOpenZones=[this]{openMidiZonesWindow();};
             content->addKeyListener(this);
             markerEditorWindow=std::make_unique<MarkerEditorWindow>(ReadableLookAndFeel::background(),[this]{
                 if(videoView){
@@ -3186,7 +3187,7 @@ public:
             const auto zoneColour=videoZoneColour(state->videoZoneColour[(size_t)i].load());button.setColour(juce::TextButton::buttonColourId,zoneColour.withAlpha(.18f));button.setColour(juce::TextButton::textColourOffId,zoneColour.brighter(.25f));button.setColour(juce::TextButton::textColourOnId,zoneColour);
             if(available)midiVideoChoice.addItem("Vidéo "+juce::String(i+1),i+1);
         }
-        for(int i=0;i<markerVideoFiles.size()&&i<4;++i){auto found=markersByVideo.find(markerVideoFiles[i].getFullPathName());if(found!=markersByVideo.end())state->videoMarkers[(size_t)i]=found->second;else if(i==0)state->videoMarkers[0]=state->markers;}
+        {const juce::ScopedLock sl(state->lock);for(int i=0;i<markerVideoFiles.size()&&i<4;++i){auto found=markersByVideo.find(markerVideoFiles[i].getFullPathName());if(found!=markersByVideo.end())state->videoMarkers[(size_t)i]=found->second;else if(i==0)state->videoMarkers[0]=state->markers;}}
         if(!markerVideoFiles.isEmpty()) {
             const int selected=juce::jlimit(0,markerVideoFiles.size()-1,settings->getIntValue("midiVideoTrack",1)-1);
             midiVideoChoice.setSelectedId(selected+1,juce::dontSendNotification);
@@ -3198,12 +3199,12 @@ public:
     void switchMarkerFile(const juce::File& selected) {
         if(!selected.existsAsFile())return;
         if(!markerVideoFiles.contains(selected))markerVideoFiles.add(selected);
-        if(activeMarkerVideoPath.isNotEmpty()){auto previous=snapshotMarkers();markersByVideo[activeMarkerVideoPath]=previous;const int oldIndex=markerVideoFiles.indexOf(juce::File(activeMarkerVideoPath));if(oldIndex>=0&&oldIndex<4)state->videoMarkers[(size_t)oldIndex]=previous;}
+        if(activeMarkerVideoPath.isNotEmpty()){auto previous=snapshotMarkers();markersByVideo[activeMarkerVideoPath]=previous;const int oldIndex=markerVideoFiles.indexOf(juce::File(activeMarkerVideoPath));if(oldIndex>=0&&oldIndex<4){const juce::ScopedLock sl(state->lock);state->videoMarkers[(size_t)oldIndex]=previous;}}
         MarkerSnapshot next{};
         auto found=markersByVideo.find(selected.getFullPathName());
         if(found!=markersByVideo.end())next=found->second;
-        const int nextIndex=markerVideoFiles.indexOf(selected);if(nextIndex>=0&&nextIndex<4)state->videoMarkers[(size_t)nextIndex]=next;
-        {const juce::ScopedLock sl(state->lock);state->markers=next;state->playhead=0.0;state->duration=0.0;state->lastPlayedNote=-1;}
+        const int nextIndex=markerVideoFiles.indexOf(selected);
+        {const juce::ScopedLock sl(state->lock);if(nextIndex>=0&&nextIndex<4)state->videoMarkers[(size_t)nextIndex]=next;state->markers=next;state->playhead=0.0;state->duration=0.0;state->lastPlayedNote=-1;}
         activeMarkerVideoPath=selected.getFullPathName();activeMarkerVideoFile=selected;
         const int selectedIndex=markerVideoFiles.indexOf(selected);videoView->setSelectedVideoTrack(juce::jmax(0,selectedIndex));midiVideoChoice.setSelectedId(juce::jmax(1,selectedIndex+1),juce::dontSendNotification);settings->setValue("midiVideoTrack",juce::jmax(1,selectedIndex+1));settings->saveIfNeeded();
         resetMarkerHistory();
@@ -3943,7 +3944,7 @@ private:
     void saveMarkers(int changedNote = -1)
     {
         const auto current=snapshotMarkers();
-        if(activeMarkerVideoPath.isNotEmpty()){markersByVideo[activeMarkerVideoPath]=current;const int index=markerVideoFiles.indexOf(juce::File(activeMarkerVideoPath));if(index>=0&&index<4)state->videoMarkers[(size_t)index]=current;}
+        if(activeMarkerVideoPath.isNotEmpty()){markersByVideo[activeMarkerVideoPath]=current;const int index=markerVideoFiles.indexOf(juce::File(activeMarkerVideoPath));if(index>=0&&index<4){const juce::ScopedLock sl(state->lock);state->videoMarkers[(size_t)index]=current;}}
         if(!markerHistoryInitialized) {
             markerHistoryCurrent=current;
             markerHistoryInitialized=true;
