@@ -108,6 +108,8 @@ struct VideoState {
     juce::File file;
     std::array<std::vector<double>,MaxNotes> markers;
     std::array<std::array<std::vector<double>,MaxNotes>,4> videoMarkers;
+    std::atomic<int> lastDetectedMidiNote{-1},lastDetectedMidiTrack{-1};
+    std::atomic<juce::uint32> lastDetectedMidiMs{0};
     std::array<std::atomic<int>,4> videoZoneStart{{24,48,72,96}};
     std::array<std::atomic<int>,4> videoZoneEnd{{47,71,95,119}};
     std::array<std::atomic<int>,4> videoZoneColour{{0,1,2,3}};
@@ -227,7 +229,7 @@ private:
                 if(learn>=0&&learn<8){const int track=learn/2;if((learn%2)==0)state->videoZoneStart[(size_t)track].store(m.getNoteNumber());else state->videoZoneEnd[(size_t)track].store(m.getNoteNumber());state->videoZonesEnabled.store(true);state->learnVideoZoneEdge.store(-1);dispatch=true;}
                 else {const int encoded=mappedNote(m.getNoteNumber());if(encoded>=0&&encoded<4*MaxNotes){const int track=encoded/MaxNotes,noteIndex=encoded%MaxNotes;
                     if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),encoded,true});}
-                    auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];state->lastPlayedNote=noteIndex;
+                    auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];state->lastPlayedNote=noteIndex;state->lastDetectedMidiNote.store(m.getNoteNumber());state->lastDetectedMidiTrack.store(track);state->lastDetectedMidiMs.store(juce::Time::getMillisecondCounter());
                     if(!list.empty()){double chosen=list.front(),best=std::abs(chosen-state->playhead);for(double t:list){double distance=std::abs(t-state->playhead);if(distance<best){best=distance;chosen=t;}}state->playhead=chosen;state->pendingTriggers.push_back(encoded);while(state->pendingTriggers.size()>128)state->pendingTriggers.pop_front();dispatch=true;}
                 }}
             }
@@ -1706,8 +1708,8 @@ public:
     {
         syncFile();if (!loadedFile.existsAsFile() && additionalVideoTracks.empty())
             return juce::String::fromUTF8(u8"Aucune vid\u00e9o charg\u00e9e.");
-        if (loadedFile.existsAsFile() && !sourceVideo.isAvailable())
-            return sourceVideo.errorMessage();
+        const int selected=juce::jlimit(0,videoTrackCount()-1,state->selectedMidiVideoTrack.load());
+        if(auto* player=videoPlayerAt(selected);player && !player->isAvailable())return player->errorMessage();
 
         playSelectedVideo();
         clipMode = false;
@@ -1744,21 +1746,20 @@ public:
 
     void panic()
     {
-        sourceVideo.stop();
+        sourceVideo.stop();for(auto& track:additionalVideoTracks)track->stop();
         clipPlayer.stop();
         audioClipSource.stop();
         timelineAudioSource.stop();
         previewEndMs=0;
         clipMode=false;
-        sourceVideo.setVisible(true);
-        sourceVideo.setOutputVisible(true);
-        sourceVideo.setPlayPosition(0.0);
-        sourceVideo.setVisible(false);
+        for(int i=0;i<videoTrackCount();++i)if(auto* player=videoPlayerAt(i)){player->setPlayPosition(0.0);player->setVisible(!markerEditorMode && i==0);}
     }
 
     bool isPlaying() const
     {
-        return clipMode ? clipPlayer.isPlaying() : sourceVideo.isPlaying();
+        if(clipMode)return clipPlayer.isPlaying();
+        if(auto* player=videoPlayerAt(state->selectedMidiVideoTrack.load()))return player->isPlaying();
+        return false;
     }
 
     void seek(double seconds)
