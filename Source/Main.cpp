@@ -359,7 +359,9 @@ public:
             g.fillRect(left,y,r.getWidth()-left-right,trackH-1.0f);
             if(detectedRow){g.setColour(detectedColour);g.drawRect((int)left,(int)y,(int)(r.getWidth()-left-right),(int)trackH-1,2.0f);}
             g.setColour(detectedRow?detectedColour.brighter(0.55f):juce::Colour(0xffd8ffd1));
-            g.drawText(noteLabel(i),4,(int)y,68,(int)trackH,juce::Justification::centredLeft);
+            const int labelTrack=juce::jlimit(0,3,state->selectedMidiVideoTrack.load());
+            const int labelMidi=state->videoZoneStart[(size_t)labelTrack].load()+i;
+            g.drawText(midiKeyName(labelMidi),4,(int)y,68,(int)trackH,juce::Justification::centredLeft);
             const juce::ScopedLock sl(state->lock);
             for(double t:state->markers[(size_t)i]){
                 float x=timeToX(t,left,r.getWidth()-left-right);
@@ -3227,7 +3229,7 @@ public:
         videoView->setSelectedVideoTrack(index);
         const juce::File selected=markerVideoFiles[index];
         if(selected.existsAsFile() && selected.getFullPathName()!=activeMarkerVideoPath)switchMarkerFile(selected);
-        midiVideoChoice.setSelectedId(index+1,juce::dontSendNotification);midiVideoChoice.setColour(juce::ComboBox::backgroundColourId,videoZoneColour(state->videoZoneColour[(size_t)index].load()).darker(.72f));midiVideoChoice.setColour(juce::ComboBox::textColourId,videoZoneColour(state->videoZoneColour[(size_t)index].load()).brighter(.35f));settings->setValue("midiVideoTrack",index+1);settings->saveIfNeeded();
+        midiVideoChoice.setSelectedId(index+1,juce::dontSendNotification);rebuildNoteChoice();midiVideoChoice.setColour(juce::ComboBox::backgroundColourId,videoZoneColour(state->videoZoneColour[(size_t)index].load()).darker(.72f));midiVideoChoice.setColour(juce::ComboBox::textColourId,videoZoneColour(state->videoZoneColour[(size_t)index].load()).brighter(.35f));settings->setValue("midiVideoTrack",index+1);settings->saveIfNeeded();
     }
     bool deleteLastPlayedNoteMarker() {
         int note=-1;
@@ -3267,7 +3269,9 @@ public:
         const int previous=noteChoice.getSelectedId();
         int count=1; { const juce::ScopedLock sl(state->lock); count=state->octaveCount; }
         noteChoice.clear(juce::dontSendNotification);
-        for(int i=0;i<count*PitchCount;++i) noteChoice.addItem(noteLabel(i),i+1);
+        const int selectedTrack=juce::jlimit(0,3,state->selectedMidiVideoTrack.load());
+        const int zoneStart=state->videoZoneStart[(size_t)selectedTrack].load();
+        for(int i=0;i<count*PitchCount;++i) noteChoice.addItem(midiKeyName(zoneStart+i),i+1);
         noteChoice.setSelectedId(juce::jlimit(1,count*PitchCount,previous>0?previous:1),juce::dontSendNotification);
     }
     void resized() override {
