@@ -84,6 +84,8 @@ constexpr int PitchCount=12, MaxOctaves=11, MaxNotes=132, EffectCount=12;
 constexpr std::array<int,EffectCount> SavedEffectIds{{0,1,2,3,6,7,8,9,10,11,12,13}};
 const std::array<const char*,12> notes{"Do","Do#",u8"R\u00e9",u8"R\u00e9#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"};
 static juce::String noteLabel(int i){return juce::String::fromUTF8(notes[(size_t)(i%12)])+juce::String(1+i/12);}
+static juce::Colour videoZoneColour(int index){static const juce::Colour colours[] = {juce::Colour(0xffff5656),juce::Colour(0xff45aaff),juce::Colour(0xff59dc82),juce::Colour(0xffffc34d),juce::Colour(0xffd18bff),juce::Colour(0xff45ded0),juce::Colour(0xffff7fc5),juce::Colour(0xffd7e45b)};return colours[juce::jlimit(0,7,index)];}
+static juce::String midiKeyName(int note){return note>=24?noteLabel(note-24):juce::String("MIDI ")+juce::String(note);}
 class MidiLearnButton final : public juce::TextButton {
 public:
     using juce::TextButton::TextButton;
@@ -2337,6 +2339,20 @@ private:void timerCallback()override{int m=juce::jlimit(0,3,state->looperMode.lo
  std::shared_ptr<VideoState> state;juce::TextButton record,play,overdub,stop,undo,clear;juce::Label status;
 };
 class LooperWindow final:public juce::DocumentWindow{public:explicit LooperWindow(std::shared_ptr<VideoState>s):DocumentWindow("Looper live",ReadableLookAndFeel::background(),allButtons){setUsingNativeTitleBar(true);setContentOwned(new LooperPanel(std::move(s)),true);setResizable(true,true);centreWithSize(760,230);}void closeButtonPressed()override{setVisible(false);}};
+
+class MidiZonePanel final : public juce::Component, private juce::Timer {
+public:
+ MidiZonePanel(std::shared_ptr<VideoState> s,juce::PropertiesFile& p):state(std::move(s)),settings(p){
+  const char* names[]={"Rouge","Bleu","Vert","Orange","Violet","Turquoise","Rose","Jaune citron"};
+  for(int i=0;i<4;++i){auto n=(size_t)i;addAndMakeVisible(trackLabels[n]);addAndMakeVisible(startLabels[n]);addAndMakeVisible(endLabels[n]);addAndMakeVisible(startButtons[n]);addAndMakeVisible(endButtons[n]);addAndMakeVisible(colours[n]);trackLabels[n].setText("VIDEO "+juce::String(i+1),juce::dontSendNotification);startButtons[n].setButtonText("Apprendre debut");endButtons[n].setButtonText("Apprendre fin");startButtons[n].onClick=[this,i]{state->learnVideoZoneEdge.store(i*2);};endButtons[n].onClick=[this,i]{state->learnVideoZoneEdge.store(i*2+1);};for(int c=0;c<8;++c)colours[n].addItem(juce::String::fromUTF8(names[c]),c+1);colours[n].setSelectedId(state->videoZoneColour[n].load()+1,juce::dontSendNotification);colours[n].onChange=[this,i]{int v=colours[(size_t)i].getSelectedId()-1;state->videoZoneColour[(size_t)i].store(v);settings.setValue("videoZoneColour"+juce::String(i+1),v);settings.saveIfNeeded();refreshPalette();};}startTimerHz(10);refreshPalette();}
+ void paint(juce::Graphics& g)override{g.fillAll(ReadableLookAndFeel::background());g.setColour(ReadableLookAndFeel::neon());g.setFont(ReadableLookAndFeel::uiFont(20,juce::Font::bold));g.drawText(juce::String::fromUTF8(u8"ZONES MIDI DU CLAVIER"),18,12,getWidth()-36,30,juce::Justification::centredLeft);g.setColour(ReadableLookAndFeel::white());g.setFont(ReadableLookAndFeel::uiFont(13));g.drawText(juce::String::fromUTF8(u8"Clique sur Apprendre puis joue une touche pour définir chaque limite."),18,44,getWidth()-36,24,juce::Justification::centredLeft);}
+ void resized()override{auto a=getLocalBounds().reduced(18);a.removeFromTop(86);for(int i=0;i<4;++i){auto r=a.removeFromTop(48);trackLabels[(size_t)i].setBounds(r.removeFromLeft(92));startLabels[(size_t)i].setBounds(r.removeFromLeft(105));r.removeFromLeft(5);startButtons[(size_t)i].setBounds(r.removeFromLeft(125));r.removeFromLeft(8);endLabels[(size_t)i].setBounds(r.removeFromLeft(105));r.removeFromLeft(5);endButtons[(size_t)i].setBounds(r.removeFromLeft(125));r.removeFromLeft(8);colours[(size_t)i].setBounds(r.removeFromLeft(140));a.removeFromTop(8);}}
+private:
+ void refreshPalette(){for(int i=0;i<4;++i){auto c=videoZoneColour(state->videoZoneColour[(size_t)i].load());trackLabels[(size_t)i].setColour(juce::Label::textColourId,c);for(auto* b:{&startButtons[(size_t)i],&endButtons[(size_t)i]}){b->setColour(juce::TextButton::buttonColourId,c.withAlpha(.16f));b->setColour(juce::TextButton::textColourOffId,c.brighter(.3f));}}}
+ void timerCallback()override{for(int i=0;i<4;++i){int a=state->videoZoneStart[(size_t)i].load(),b=state->videoZoneEnd[(size_t)i].load(),learn=state->learnVideoZoneEdge.load();startLabels[(size_t)i].setText(midiKeyName(a),juce::dontSendNotification);endLabels[(size_t)i].setText(midiKeyName(b),juce::dontSendNotification);startButtons[(size_t)i].setButtonText(learn==i*2?juce::String::fromUTF8(u8"Joue une touche..."):"Apprendre debut");endButtons[(size_t)i].setButtonText(learn==i*2+1?juce::String::fromUTF8(u8"Joue une touche..."):"Apprendre fin");if(learn<0){settings.setValue("videoZoneStart"+juce::String(i+1),a);settings.setValue("videoZoneEnd"+juce::String(i+1),b);}}settings.saveIfNeeded();}
+ std::shared_ptr<VideoState> state;juce::PropertiesFile& settings;std::array<juce::Label,4> trackLabels,startLabels,endLabels;std::array<juce::TextButton,4> startButtons,endButtons;std::array<juce::ComboBox,4> colours;
+};
+class MidiZoneWindow final:public juce::DocumentWindow{public:MidiZoneWindow(std::shared_ptr<VideoState>s,juce::PropertiesFile&p):DocumentWindow("Zones MIDI",ReadableLookAndFeel::background(),allButtons){setUsingNativeTitleBar(true);setContentOwned(new MidiZonePanel(std::move(s),p),true);setResizable(true,true);centreWithSize(850,330);}void closeButtonPressed()override{setVisible(false);}};
 
 class EncodingDiagnosticComponent final : public juce::Component {
 public:
