@@ -2967,7 +2967,7 @@ public:
             juce::File f(path);
             if(f.existsAsFile()) loadVideo(f);
         }
-        startTimerHz(10);
+        startTimerHz(60);
     }
     ~MainView() override {looperWindow.reset();markerEditorWindow.reset();releasePcKeys();removeKeyListener(this);cancelPreload("Fermeture du logiciel.");for(auto& window:riffWindows)window.reset();if(outputWindow)outputWindow->detachVideo();outputWindow.reset();videoView.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
     void paint(juce::Graphics& g) override {
@@ -3392,6 +3392,17 @@ private:
         videoStatus.setText(juce::String::fromUTF8(u8"Modification des rep\u00e8res r\u00e9tablie."),juce::dontSendNotification);
     }
     void timerCallback() override {
+        bool midiLoopDispatch=false;std::function<void()> midiLoopNotify;
+        {
+            const juce::ScopedLock sl(state->lock);const int duration=state->looperMidiDurationMs.load();
+            if(state->looperMidiPlaying.load()&&duration>0){
+                const int elapsed=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load())%duration;
+                const int previous=state->looperMidiLastElapsedMs.load();if(previous>=0&&elapsed<previous)state->looperMidiPlaybackIndex=0;
+                while(state->looperMidiPlaybackIndex<state->looperMidiEvents.size()&&state->looperMidiEvents[state->looperMidiPlaybackIndex].timeMs<=elapsed){const auto event=state->looperMidiEvents[state->looperMidiPlaybackIndex++];if(event.noteOn)state->pendingTriggers.push_back(event.note);else state->pendingNoteOffs.push_back(event.note);midiLoopDispatch=true;}
+                state->looperMidiLastElapsedMs.store(elapsed);if(midiLoopDispatch)midiLoopNotify=state->dispatchPlayback;
+            }
+        }
+        if(midiLoopNotify)midiLoopNotify();
         if(activeMarkerVideoFile.existsAsFile()){
             double p=videoView->selectedVideoPosition();
             double duration=videoView->selectedVideoDuration();
