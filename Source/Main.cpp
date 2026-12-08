@@ -108,7 +108,7 @@ struct VideoState {
     juce::File file;
     std::array<std::vector<double>,MaxNotes> markers;
     std::array<std::array<std::vector<double>,MaxNotes>,4> videoMarkers;
-    std::atomic<int> lastDetectedMidiNote{-1},lastDetectedMidiTrack{-1};
+    std::atomic<int> lastDetectedMidiNote{-1},lastDetectedMidiTrack{-1},lastDetectedMidiIndex{-1};
     std::atomic<juce::uint32> lastDetectedMidiMs{0};
     std::array<std::atomic<int>,4> videoZoneStart{{24,48,72,96}};
     std::array<std::atomic<int>,4> videoZoneEnd{{47,71,95,119}};
@@ -229,7 +229,7 @@ private:
                 if(learn>=0&&learn<8){const int track=learn/2;if((learn%2)==0)state->videoZoneStart[(size_t)track].store(m.getNoteNumber());else state->videoZoneEnd[(size_t)track].store(m.getNoteNumber());state->videoZonesEnabled.store(true);state->learnVideoZoneEdge.store(-1);dispatch=true;}
                 else {const int encoded=mappedNote(m.getNoteNumber());if(encoded>=0&&encoded<4*MaxNotes){const int track=encoded/MaxNotes,noteIndex=encoded%MaxNotes;
                     if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),encoded,true});}
-                    auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];state->lastPlayedNote=noteIndex;state->lastDetectedMidiNote.store(m.getNoteNumber());state->lastDetectedMidiTrack.store(track);state->lastDetectedMidiMs.store(juce::Time::getMillisecondCounter());
+                    auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];state->lastPlayedNote=noteIndex;state->lastDetectedMidiNote.store(m.getNoteNumber());state->lastDetectedMidiTrack.store(track);state->lastDetectedMidiIndex.store(noteIndex);state->lastDetectedMidiMs.store(juce::Time::getMillisecondCounter());
                     if(!list.empty()){double chosen=list.front(),best=std::abs(chosen-state->playhead);for(double t:list){double distance=std::abs(t-state->playhead);if(distance<best){best=distance;chosen=t;}}state->playhead=chosen;state->pendingTriggers.push_back(encoded);while(state->pendingTriggers.size()>128)state->pendingTriggers.pop_front();dispatch=true;}
                 }}
             }
@@ -351,9 +351,15 @@ public:
         g.setFont(ReadableLookAndFeel::uiFont(13.0f,juce::Font::bold));
         for(int i=0;i<activeNotes;++i){
             float y=top+i*trackH;
-            g.setColour(ReadableLookAndFeel::panel().darker(i%2?0.04f:0.12f));
+            const int detectedIndex=state->lastDetectedMidiIndex.load();
+            const int detectedTrack=state->lastDetectedMidiTrack.load();
+            const bool detectedRow=(detectedIndex==i && detectedTrack==state->selectedMidiVideoTrack.load() &&
+                juce::Time::getMillisecondCounter()-state->lastDetectedMidiMs.load()<1800);
+            const auto detectedColour=videoZoneColour(state->videoZoneColour[(size_t)juce::jlimit(0,3,detectedTrack)].load());
+            g.setColour(detectedRow?detectedColour.withAlpha(0.38f):ReadableLookAndFeel::panel().darker(i%2?0.04f:0.12f));
             g.fillRect(left,y,r.getWidth()-left-right,trackH-1.0f);
-            g.setColour(juce::Colour(0xffd8ffd1));
+            if(detectedRow){g.setColour(detectedColour);g.drawRect((int)left,(int)y,(int)(r.getWidth()-left-right),(int)trackH-1,2.0f);}
+            g.setColour(detectedRow?detectedColour.brighter(0.55f):juce::Colour(0xffd8ffd1));
             g.drawText(noteLabel(i),4,(int)y,68,(int)trackH,juce::Justification::centredLeft);
             const juce::ScopedLock sl(state->lock);
             for(double t:state->markers[(size_t)i]){
@@ -1690,12 +1696,12 @@ public:
 
     void resized() override {
         const auto area=getLocalBounds();clipPlayer.setBounds(area);const int count=videoTrackCount();
-        if(markerEditorMode){for(int i=0;i<count;++i)if(auto* p=videoPlayerAt(i)){bool chosen=i==state->selectedMidiVideoTrack.load();p->setVisible(chosen);p->setBounds(chosen?area:juce::Rectangle<int>());}return;}
+        if(markerEditorMode){for(int i=0;i<count;++i)if(auto* p=videoPlayerAt(i)){const bool chosen=i==state->selectedMidiVideoTrack.load();p->setVisible(chosen);p->setBounds(chosen?area:juce::Rectangle<int>());p->setOutputVisible(chosen);}return;}
         const int columns=count<=1?1:2,rows=count<=2?1:2;
         for(int i=0;i<count;++i)if(auto* p=videoPlayerAt(i)){int col=i%columns,row=i/columns;int x1=col*area.getWidth()/columns,x2=(col+1)*area.getWidth()/columns,y1=row*area.getHeight()/rows,y2=(row+1)*area.getHeight()/rows;p->setBounds(x1,y1,x2-x1,y2-y1);p->setOutputVisible(true);p->setVisible(true);}
     }
     void setMarkerEditorMode(bool v){markerEditorMode=v;resized();}
-    void setSelectedVideoTrack(int i){state->selectedMidiVideoTrack.store(juce::jlimit(0,3,i));resized();}
+    void setSelectedVideoTrack(int i){const int selected=juce::jlimit(0,juce::jmax(0,videoTrackCount()-1),i);state->selectedMidiVideoTrack.store(selected);if(markerEditorMode){for(int track=0;track<videoTrackCount();++track)if(auto* player=videoPlayerAt(track)){const bool chosen=track==selected;if(!chosen)player->pause();player->setVisible(chosen);player->setOutputVisible(chosen);}}resized();}
     void playSelectedVideo(){const int selected=juce::jlimit(0,videoTrackCount()-1,state->selectedMidiVideoTrack.load());if(auto* p=videoPlayerAt(selected)){clipPlayer.stop();audioClipSource.stop();timelineAudioSource.stop();clipMode=false;clipPlayer.setVisible(false);for(int i=0;i<videoTrackCount();++i)if(auto* other=videoPlayerAt(i)){if(i!=selected)other->pause();other->setVisible(i==selected || !markerEditorMode);other->setOutputVisible(true);}p->setVisible(true);p->setOutputVisible(true);p->play();}}
     void pauseSelectedVideo(){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))p->pause();timelineAudioSource.stop();}
     void stopSelectedVideo(){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))p->stop();timelineAudioSource.stop();}
@@ -1727,6 +1733,7 @@ public:
         stopSelectedVideo();clipPlayer.stop();audioClipSource.stop();
     }
     bool addVideoTrack(const juce::File& file){
+        syncFile();
         if(!file.existsAsFile() || videoTrackCount()>=4)return false;
         if(!loadedFile.existsAsFile()){
             {const juce::ScopedLock sl(state->lock);state->file=file;}
@@ -3206,8 +3213,8 @@ public:
         MarkerSnapshot next{};
         auto found=markersByVideo.find(selected.getFullPathName());
         const int nextIndex=markerVideoFiles.indexOf(selected);
-        if(found!=markersByVideo.end())next=found->second;else if(nextIndex==0){const juce::ScopedLock sl(state->lock);next=state->videoMarkers[0];}
-        {const juce::ScopedLock sl(state->lock);if(nextIndex>=0&&nextIndex<4)state->videoMarkers[(size_t)nextIndex]=next;state->markers=next;state->playhead=0.0;state->duration=0.0;state->lastPlayedNote=-1;}
+        if(found!=markersByVideo.end())next=found->second;else if(nextIndex>=0&&nextIndex<4){const juce::ScopedLock sl(state->lock);next=state->videoMarkers[(size_t)nextIndex];}
+        {const juce::ScopedLock sl(state->lock);if(nextIndex>=0&&nextIndex<4)state->videoMarkers[(size_t)nextIndex]=next;state->markers=next;state->playhead=0.0;state->duration=0.0;state->lastPlayedNote=(state->lastDetectedMidiTrack.load()==nextIndex?state->lastDetectedMidiIndex.load():-1);}
         activeMarkerVideoPath=selected.getFullPathName();activeMarkerVideoFile=selected;
         const int selectedIndex=markerVideoFiles.indexOf(selected);videoView->setSelectedVideoTrack(juce::jmax(0,selectedIndex));midiVideoChoice.setSelectedId(juce::jmax(1,selectedIndex+1),juce::dontSendNotification);settings->setValue("midiVideoTrack",juce::jmax(1,selectedIndex+1));settings->saveIfNeeded();
         resetMarkerHistory();
@@ -3398,6 +3405,17 @@ private:
         videoStatus.setText(juce::String::fromUTF8(u8"Modification des rep\u00e8res r\u00e9tablie."),juce::dontSendNotification);
     }
     void timerCallback() override {
+        const juce::uint32 detectedMs=state->lastDetectedMidiMs.load();
+        if(detectedMs!=0 && detectedMs!=lastHandledDetectedMidiMs){
+            lastHandledDetectedMidiMs=detectedMs;
+            const int detectedTrack=state->lastDetectedMidiTrack.load();
+            const int detectedIndex=state->lastDetectedMidiIndex.load();
+            if(detectedTrack>=0 && detectedTrack<markerVideoFiles.size() && detectedIndex>=0 && detectedIndex<MaxNotes){
+                selectMarkerVideo(detectedTrack);
+                noteChoice.setSelectedId(detectedIndex+1,juce::dontSendNotification);
+                timeline.repaint();
+            }
+        }
         bool midiLoopDispatch=false;std::function<void()> midiLoopNotify;
         {
             const juce::ScopedLock sl(state->lock);const int duration=state->looperMidiDurationMs.load();
@@ -4017,6 +4035,7 @@ private:
     vlcplayer::VideoView markerPreview;
     juce::TextButton markerPreviewPlay,markerPreviewPause,markerPreviewStop,compactMarkersButton;
     juce::File activeMarkerVideoFile;
+    juce::uint32 lastHandledDetectedMidiMs=0;
      juce::Label volumeLabel;
      juce::Slider volumeSlider;
     std::array<juce::Label,EffectCount> effectNameLabels;
