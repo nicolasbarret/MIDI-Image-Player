@@ -1976,7 +1976,7 @@ private:
 
     void previewMarker(double seconds) { previewMarkerOnTrack(state->selectedMidiVideoTrack.load(),seconds); }
     void previewMarkerOnTrack(int track,double seconds) {
-        auto* p=videoPlayerAt(track);if(!p||!p->isAvailable())return;clipPlayer.stop();audioClipSource.stop();clipPlayer.setVisible(false);clipMode=false;
+        auto* p=videoPlayerAt(track);if(!p||!p->isAvailable())return;clipPlayer.stop();audioClipSource.stop();clipPlayer.setVisible(false);clipMode=false;if(!markerEditorMode)resized();
         for(int i=0;i<videoTrackCount();++i)if(auto* other=videoPlayerAt(i)){if(other!=p)other->pause();if(markerEditorMode)other->setVisible(other==p);}
         lastPreviewTrack=track;p->setVisible(true);p->setOutputVisible(true);p->setPlayPosition(juce::jmax(0.0,seconds));p->play();previewEndMs=juce::Time::getMillisecondCounter()+(juce::uint32)juce::roundToInt(clipPreviewDuration*1000.0);
     }
@@ -2616,6 +2616,7 @@ public:
         preloadProgress.setBounds(row3.removeFromLeft(170)); row3.removeFromLeft(8);
         videoStatus.setBounds(row3);
     }
+    void setOpenZonesCallback(std::function<void()> callback){onOpenZones=std::move(callback);}
 private:
     std::array<juce::TextButton,4>& videoButtons;
     juce::Component& videoPreview; juce::Component& playPreview; juce::Component& pausePreview; juce::Component& stopPreview;
@@ -3142,7 +3143,7 @@ public:
                 octaveChoice,clipDurationChoice,preloadClipButton,preloadAllButton,unloadAllButton,
                 clearAllMarkersButton,undoMarkersButton,redoMarkersButton,compactMarkersButton,
                 preloadProgressBar,videoStatus);
-            markerEditorContent=content;content->onOpenZones=[this]{openMidiZonesWindow();};
+            markerEditorContent=content;content->setOpenZonesCallback([this]{openMidiZonesWindow();});
             content->addKeyListener(this);
             markerEditorWindow=std::make_unique<MarkerEditorWindow>(ReadableLookAndFeel::background(),[this]{
                 if(videoView){
