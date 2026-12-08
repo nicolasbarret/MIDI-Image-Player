@@ -1911,7 +1911,7 @@ private:
         syncFile();
         updateArrangementVideoPlayback();
         if(previewEndMs!=0 && juce::Time::getMillisecondCounter()>=previewEndMs) {
-            if(markerEditorMode)pauseSelectedVideo();else sourceVideo.pause();
+            if(auto* preview=videoPlayerAt(lastPreviewTrack))preview->pause();
             previewEndMs=0;
         }
     }
@@ -1978,7 +1978,7 @@ private:
     void previewMarkerOnTrack(int track,double seconds) {
         auto* p=videoPlayerAt(track);if(!p||!p->isAvailable())return;clipPlayer.stop();audioClipSource.stop();clipPlayer.setVisible(false);clipMode=false;
         for(int i=0;i<videoTrackCount();++i)if(auto* other=videoPlayerAt(i)){if(other!=p)other->pause();if(markerEditorMode)other->setVisible(other==p);}
-        p->setVisible(true);p->setOutputVisible(true);p->setPlayPosition(juce::jmax(0.0,seconds));p->play();previewEndMs=juce::Time::getMillisecondCounter()+(juce::uint32)juce::roundToInt(clipPreviewDuration*1000.0);
+        lastPreviewTrack=track;p->setVisible(true);p->setOutputVisible(true);p->setPlayPosition(juce::jmax(0.0,seconds));p->play();previewEndMs=juce::Time::getMillisecondCounter()+(juce::uint32)juce::roundToInt(clipPreviewDuration*1000.0);
     }
     void handleAsyncUpdate() override
     {
@@ -2015,6 +2015,7 @@ private:
     bool arrangementPlaybackWasActive=false;
     bool arrangementTransportPaused=false;
     int lastArrangementBar=-1;
+    int lastPreviewTrack=0;
     std::array<bool,4> arrangementVideoPlaying{};
     juce::uint32 previewEndMs=0;
     double clipPreviewDuration=2.0;
@@ -3191,7 +3192,7 @@ public:
         if(!markerVideoFiles.isEmpty()) {
             const int selected=juce::jlimit(0,markerVideoFiles.size()-1,settings->getIntValue("midiVideoTrack",1)-1);
             midiVideoChoice.setSelectedId(selected+1,juce::dontSendNotification);
-            videoView->setSelectedVideoTrack(selected);
+            videoView->setSelectedVideoTrack(selected);midiVideoChoice.setColour(juce::ComboBox::backgroundColourId,videoZoneColour(state->videoZoneColour[(size_t)selected].load()).darker(.72f));midiVideoChoice.setColour(juce::ComboBox::textColourId,videoZoneColour(state->videoZoneColour[(size_t)selected].load()).brighter(.35f));
             if(markerVideoFiles[selected].getFullPathName()!=activeMarkerVideoPath)
                 switchMarkerFile(markerVideoFiles[selected]);
         }
@@ -3202,8 +3203,8 @@ public:
         if(activeMarkerVideoPath.isNotEmpty()){auto previous=snapshotMarkers();markersByVideo[activeMarkerVideoPath]=previous;const int oldIndex=markerVideoFiles.indexOf(juce::File(activeMarkerVideoPath));if(oldIndex>=0&&oldIndex<4){const juce::ScopedLock sl(state->lock);state->videoMarkers[(size_t)oldIndex]=previous;}}
         MarkerSnapshot next{};
         auto found=markersByVideo.find(selected.getFullPathName());
-        if(found!=markersByVideo.end())next=found->second;
         const int nextIndex=markerVideoFiles.indexOf(selected);
+        if(found!=markersByVideo.end())next=found->second;else if(nextIndex==0){const juce::ScopedLock sl(state->lock);next=state->videoMarkers[0];}
         {const juce::ScopedLock sl(state->lock);if(nextIndex>=0&&nextIndex<4)state->videoMarkers[(size_t)nextIndex]=next;state->markers=next;state->playhead=0.0;state->duration=0.0;state->lastPlayedNote=-1;}
         activeMarkerVideoPath=selected.getFullPathName();activeMarkerVideoFile=selected;
         const int selectedIndex=markerVideoFiles.indexOf(selected);videoView->setSelectedVideoTrack(juce::jmax(0,selectedIndex));midiVideoChoice.setSelectedId(juce::jmax(1,selectedIndex+1),juce::dontSendNotification);settings->setValue("midiVideoTrack",juce::jmax(1,selectedIndex+1));settings->saveIfNeeded();
@@ -3218,7 +3219,7 @@ public:
         videoView->setSelectedVideoTrack(index);
         const juce::File selected=markerVideoFiles[index];
         if(selected.existsAsFile() && selected.getFullPathName()!=activeMarkerVideoPath)switchMarkerFile(selected);
-        midiVideoChoice.setSelectedId(index+1,juce::dontSendNotification);settings->setValue("midiVideoTrack",index+1);settings->saveIfNeeded();
+        midiVideoChoice.setSelectedId(index+1,juce::dontSendNotification);midiVideoChoice.setColour(juce::ComboBox::backgroundColourId,videoZoneColour(state->videoZoneColour[(size_t)index].load()).darker(.72f));midiVideoChoice.setColour(juce::ComboBox::textColourId,videoZoneColour(state->videoZoneColour[(size_t)index].load()).brighter(.35f));settings->setValue("midiVideoTrack",index+1);settings->saveIfNeeded();
     }
     bool deleteLastPlayedNoteMarker() {
         int note=-1;
