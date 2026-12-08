@@ -94,8 +94,14 @@ public:
     }
 };
 
+struct LooperMidiEvent { int timeMs=0; int note=0; bool noteOn=true; };
 struct VideoState {
     juce::CriticalSection lock;
+    std::atomic<int> looperCommand{0},looperMode{0},looperLengthSamples{0},looperPositionSamples{0};
+    std::atomic<bool> looperUndoAvailable{false},looperMidiRecording{false},looperMidiPlaying{false};
+    std::atomic<juce::uint32> looperMidiStartMs{0};
+    std::atomic<int> looperMidiDurationMs{0},looperMidiLastElapsedMs{-1};
+    std::vector<LooperMidiEvent> looperMidiEvents,looperMidiBackup;size_t looperMidiPlaybackIndex=0;
     juce::File file;
     std::array<std::vector<double>,MaxNotes> markers;
     int octaveCount=1;
@@ -205,6 +211,7 @@ private:
                 if(clipIndex>=0 && clipIndex<state->octaveCount*PitchCount) {
                     state->pendingNoteOffs.push_back(clipIndex);
                     while(state->pendingNoteOffs.size()>128) state->pendingNoteOffs.pop_front();
+                    if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),clipIndex,false});}
                     dispatch=true;
                 }
             }
@@ -212,6 +219,7 @@ private:
                 const int midiNote=m.getNoteNumber();
                 const int clipIndex=midiNote-24; // MIDI Do1 is note 24
                 if(clipIndex>=0 && clipIndex<state->octaveCount*PitchCount) {
+                    if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),clipIndex,true});}
                     auto& list=state->markers[(size_t)clipIndex];
                     state->lastPlayedNote=clipIndex;
                     if(!list.empty()) {
@@ -1532,7 +1540,8 @@ public:
  explicit AudioEffectsSource(std::shared_ptr<VideoState> s):state(std::move(s)){}
  void setSource(juce::AudioSource* source){input=source;}
  void prepareToPlay(int block,double rate) override {
-  sampleRate=juce::jmax(8000.0,rate);
+  sampleRate=juce::jmax(8000.0,rate);const int cap=juce::jmax(1,juce::roundToInt(sampleRate*64.0));for(auto& b:loopBuffers)b.setSize(2,cap,false,true,true);
+  loopMode=0;activeLoopBuffer=0;backupLoopBuffer=1;loopWritePosition=loopPlayPosition=loopLength=0;undoAvailable=false;state->looperMode.store(0);state->looperLengthSamples.store(0);state->looperUndoAvailable.store(false);
   if(input)input->prepareToPlay(block,rate);
   juce::Reverb::Parameters p;p.roomSize=.55f;p.damping=.35f;p.wetLevel=0;p.dryLevel=1;p.width=1;p.freezeMode=0;
   reverb.setParameters(p);reverb.reset();phase=0;currentGate=0;lfoPhase=0.0;delayWrite=0;
@@ -1541,9 +1550,8 @@ public:
  }
  void releaseResources() override {if(input)input->releaseResources();reverb.reset();for(auto& channel:delayBuffer)std::fill(channel.begin(),channel.end(),0.0f);delayWrite=0;}
  void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
-  if(!input){info.clearActiveBufferRegion();return;}
-  input->getNextAudioBlock(info);auto* b=info.buffer;
-  if(!b||info.numSamples<=0||b->getNumChannels()==0)return;
+  if(!input)info.clearActiveBufferRegion();else input->getNextAudioBlock(info);auto* b=info.buffer;
+  if(!b||info.numSamples<=0||b->getNumChannels()==0)return;if(!input){processSoftwareLooper(*b,info);return;}
   const float master=juce::jlimit(0.0f,2.0f,state->masterVolume.load());
   const float reverbWet=juce::jlimit(0.0f,1.0f,state->reverbAmount.load());
   const float size=juce::jlimit(0.0f,1.0f,state->reverbSize.load());
@@ -1609,12 +1617,24 @@ public:
    reverb.setParameters(p);
    reverb.processStereo(b->getWritePointer(0,info.startSample),b->getWritePointer(1,info.startSample),info.numSamples);
   }
-  if(master!=1.0f) b->applyGain(info.startSample,info.numSamples,master);
+  if(master!=1.0f)b->applyGain(info.startSample,info.numSamples,master);processSoftwareLooper(*b,info);
  }
 private:
- std::shared_ptr<VideoState> state;juce::AudioSource* input=nullptr;juce::Reverb reverb;
- double sampleRate=44100.0,lfoPhase=0.0;int phase=0;float currentGate=0.0f;
- std::array<std::vector<float>,2> delayBuffer;size_t delayWrite=0;
+ void processSoftwareLooper(juce::AudioBuffer<float>& b,const juce::AudioSourceChannelInfo& info){
+  int cmd=state->looperCommand.exchange(0);if(cmd==1){activeLoopBuffer=1-activeLoopBuffer;loopMode=1;loopWritePosition=loopPlayPosition=loopLength=0;undoAvailable=false;}
+  else if(cmd==2){if(loopLength>0){loopMode=2;loopPlayPosition=0;}}
+  else if(cmd==3){if(loopLength>0){backupLoopBuffer=activeLoopBuffer;activeLoopBuffer=1-activeLoopBuffer;loopMode=3;loopPlayPosition=0;undoAvailable=true;}}
+  else if(cmd==4){if(loopMode==1){loopLength=loopWritePosition;state->looperLengthSamples.store(loopLength);}loopMode=0;}
+  else if(cmd==5){loopMode=0;loopLength=loopWritePosition=loopPlayPosition=0;undoAvailable=false;state->looperLengthSamples.store(0);}
+  else if(cmd==6){if(undoAvailable)activeLoopBuffer=backupLoopBuffer;undoAvailable=false;loopMode=0;}
+  const int cap=loopBuffers[0].getNumSamples(),chs=b.getNumChannels();if(cap<=0)return;
+  for(int i=0;i<info.numSamples;++i){int at=info.startSample+i;if(loopMode==1){if(loopWritePosition<cap){for(int c=0;c<2;++c)loopBuffers[(size_t)activeLoopBuffer].setSample(c,loopWritePosition,b.getSample(juce::jmin(c,chs-1),at));if(++loopWritePosition>=cap){loopLength=cap;loopMode=0;state->looperLengthSamples.store(loopLength);}}}
+   else if((loopMode==2||loopMode==3)&&loopLength>0){int p=loopPlayPosition;for(int c=0;c<chs;++c){int lc=juce::jmin(c,1);float old=loopBuffers[(size_t)(loopMode==3?backupLoopBuffer:activeLoopBuffer)].getSample(lc,p);if(loopMode==3)loopBuffers[(size_t)activeLoopBuffer].setSample(lc,p,b.getSample(c,at)+old);b.addSample(c,at,old);}if(++loopPlayPosition>=loopLength)loopPlayPosition=0;state->looperPositionSamples.store(loopPlayPosition);}}
+  state->looperMode.store(loopMode);state->looperUndoAvailable.store(undoAvailable);
+ }
+ std::shared_ptr<VideoState> state;juce::AudioSource* input=nullptr;juce::Reverb reverb;std::array<juce::AudioBuffer<float>,2> loopBuffers;
+ int loopMode=0,activeLoopBuffer=0,backupLoopBuffer=1,loopWritePosition=0,loopPlayPosition=0,loopLength=0;bool undoAvailable=false;
+ double sampleRate=44100.0,lfoPhase=0.0;int phase=0;float currentGate=0.0f;std::array<std::vector<float>,2> delayBuffer;size_t delayWrite=0;
 };
 class VideoOutputView final : public juce::Component,
                                   private juce::Timer,
@@ -2322,6 +2342,22 @@ public:
     void closeButtonPressed() override { setVisible(false); }
 };
 
+class LooperPanel final : public juce::Component,private juce::Timer {
+public:
+ explicit LooperPanel(std::shared_ptr<VideoState> s):state(std::move(s)){for(auto* b:{&record,&play,&overdub,&stop,&undo,&clear})addAndMakeVisible(*b);addAndMakeVisible(status);record.setButtonText("REC");play.setButtonText("PLAY");overdub.setButtonText("OVERDUB");stop.setButtonText("STOP");undo.setButtonText("UNDO");clear.setButtonText("CLEAR");
+ record.onClick=[this]{auto now=juce::Time::getMillisecondCounter();{const juce::ScopedLock sl(state->lock);state->looperMidiEvents.clear();state->looperMidiBackup.clear();state->looperMidiPlaybackIndex=0;}state->looperMidiDurationMs.store(0);state->looperMidiStartMs.store(now);state->looperMidiLastElapsedMs.store(-1);state->looperMidiPlaying.store(false);state->looperMidiRecording.store(true);state->looperCommand.store(1);};
+ play.onClick=[this]{auto now=juce::Time::getMillisecondCounter();state->looperCommand.store(2);state->looperMidiStartMs.store(now);state->looperMidiLastElapsedMs.store(-1);{const juce::ScopedLock sl(state->lock);state->looperMidiPlaybackIndex=0;std::stable_sort(state->looperMidiEvents.begin(),state->looperMidiEvents.end(),[](auto&a,auto&b){return a.timeMs<b.timeMs;});}state->looperMidiRecording.store(false);state->looperMidiPlaying.store(state->looperMidiDurationMs.load()>0);};
+ overdub.onClick=[this]{auto now=juce::Time::getMillisecondCounter();if(state->looperMidiDurationMs.load()<=0)return;{const juce::ScopedLock sl(state->lock);state->looperMidiBackup=state->looperMidiEvents;}state->looperMidiStartMs.store(now);state->looperMidiRecording.store(true);state->looperCommand.store(3);};
+ stop.onClick=[this]{auto now=juce::Time::getMillisecondCounter();if(state->looperMidiRecording.load()&&state->looperMode.load()!=3)state->looperMidiDurationMs.store(juce::jmax(1,(int)(now-state->looperMidiStartMs.load())));{const juce::ScopedLock sl(state->lock);std::stable_sort(state->looperMidiEvents.begin(),state->looperMidiEvents.end(),[](auto&a,auto&b){return a.timeMs<b.timeMs;});}state->looperMidiRecording.store(false);state->looperMidiPlaying.store(false);state->looperCommand.store(4);};
+ undo.onClick=[this]{state->looperCommand.store(6);{const juce::ScopedLock sl(state->lock);if(!state->looperMidiBackup.empty())state->looperMidiEvents=state->looperMidiBackup;}state->looperMidiRecording.store(false);};
+ clear.onClick=[this]{state->looperCommand.store(5);state->looperMidiRecording.store(false);state->looperMidiPlaying.store(false);state->looperMidiDurationMs.store(0);{const juce::ScopedLock sl(state->lock);state->looperMidiEvents.clear();state->looperMidiBackup.clear();state->looperMidiPlaybackIndex=0;}};startTimerHz(10);}
+ void paint(juce::Graphics& g)override{g.fillAll(ReadableLookAndFeel::background());g.setColour(ReadableLookAndFeel::neon());g.setFont(ReadableLookAndFeel::uiFont(20,juce::Font::bold));g.drawText("LIVE LOOPER | MIDI + AUDIO INTERNE",18,12,getWidth()-36,30,juce::Justification::centredLeft);g.setColour(ReadableLookAndFeel::white());g.setFont(ReadableLookAndFeel::uiFont(13));g.drawText("Enregistre uniquement le son produit par le logiciel et les notes MIDI jouées.",18,44,getWidth()-36,24,juce::Justification::centredLeft);}
+ void resized()override{auto a=getLocalBounds().reduced(18);a.removeFromTop(84);auto r=a.removeFromTop(54);record.setBounds(r.removeFromLeft(100));r.removeFromLeft(8);play.setBounds(r.removeFromLeft(100));r.removeFromLeft(8);overdub.setBounds(r.removeFromLeft(130));r.removeFromLeft(8);stop.setBounds(r.removeFromLeft(100));r.removeFromLeft(8);undo.setBounds(r.removeFromLeft(100));r.removeFromLeft(8);clear.setBounds(r.removeFromLeft(100));status.setBounds(a.removeFromTop(32));}
+private:void timerCallback()override{int m=juce::jlimit(0,3,state->looperMode.load());const char* labels[]={"Arrêt","Enregistrement audio","Lecture","Overdub audio"};juce::String t(labels[m]);int d=state->looperMidiDurationMs.load();if(d>0)t+=" | MIDI : "+juce::String(d/1000.0,2)+" s";t+=" | "+(state->looperMidiRecording.load()?juce::String("REC MIDI"):state->looperMidiPlaying.load()?juce::String("PLAY MIDI"):juce::String("MIDI STOP"));status.setText(t,juce::dontSendNotification);undo.setEnabled(state->looperUndoAvailable.load());}
+ std::shared_ptr<VideoState> state;juce::TextButton record,play,overdub,stop,undo,clear;juce::Label status;
+};
+class LooperWindow final:public juce::DocumentWindow{public:explicit LooperWindow(std::shared_ptr<VideoState>s):DocumentWindow("Looper live",ReadableLookAndFeel::background(),allButtons){setUsingNativeTitleBar(true);setContentOwned(new LooperPanel(std::move(s)),true);setResizable(true,true);centreWithSize(760,230);}void closeButtonPressed()override{setVisible(false);}};
+
 class EncodingDiagnosticComponent final : public juce::Component {
 public:
     EncodingDiagnosticComponent() {
@@ -2625,7 +2661,7 @@ public:
         fileMenuButton.setButtonText("Fichier");effectsMenuButton.setButtonText("Effets");settingsMenuButton.setButtonText(juce::String::fromUTF8(u8"Param\u00e8tres"));
          auto showPopup=[this](juce::TextButton& anchor,juce::PopupMenu menu,std::function<void(int)> callback){menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),[callback](int result){if(callback)callback(result);});};
          fileMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,"Nouveau projet");menu.addItem(2,"Ouvrir un projet...");menu.addSeparator();menu.addItem(3,"Enregistrer");menu.addItem(4,"Enregistrer sous...");showPopup(fileMenuButton,std::move(menu),[this](int id){if(id==1)newProjectAction();else if(id==2)chooseProjectToOpen();else if(id==3)saveProjectAction();else if(id==4)chooseProjectToSave();});};
-         effectsMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,juce::String::fromUTF8(u8"S\u00e9quenceur de riffs"));menu.addItem(2,juce::String::fromUTF8(u8"Effets audio et vid\u00e9o"));showPopup(effectsMenuButton,std::move(menu),[this](int id){if(id==1){openRiffEditor(0);}else if(id==2){if(!effectsWindow)effectsWindow=std::make_unique<EffectsWindow>(reverbName,reverbAmountSlider,reverbSizeSlider,reverbStyleBox,reverbLearn,stutterName,stutterAmountSlider,stutterLearn,bpmBox,divisionBox,reverbEnabledButton,delayEnabledButton,delayAmountSlider,chorusEnabledButton,chorusAmountSlider,flangerEnabledButton,flangerAmountSlider);effectsWindow->setVisible(true);effectsWindow->toFront(true);}});};
+         effectsMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,juce::String::fromUTF8(u8"S\u00e9quenceur de riffs"));menu.addItem(2,juce::String::fromUTF8(u8"Effets audio et vid\u00e9o"));menu.addItem(3,"Looper live MIDI + audio");showPopup(effectsMenuButton,std::move(menu),[this](int id){if(id==1){openRiffEditor(0);}else if(id==2){if(!effectsWindow)effectsWindow=std::make_unique<EffectsWindow>(reverbName,reverbAmountSlider,reverbSizeSlider,reverbStyleBox,reverbLearn,stutterName,stutterAmountSlider,stutterLearn,bpmBox,divisionBox,reverbEnabledButton,delayEnabledButton,delayAmountSlider,chorusEnabledButton,chorusAmountSlider,flangerEnabledButton,flangerAmountSlider);effectsWindow->setVisible(true);effectsWindow->toFront(true);}else if(id==3)openLooperWindow();});};
          settingsMenuButton.onClick=[this,showPopup]{juce::PopupMenu backgrounds,accents,fonts,menu;const char* bgNames[]={"Noir","Anthracite","Bleu nuit","Vert sombre","Prune","Bordeaux","Marine","Ardoise","Brun profond","Gris graphite"};const char* acNames[]={"Vert","Bleu","Violet","Orange","Rouge","Blanc","Cyan","Rose","Jaune","Turquoise","Magenta","Vert citron"};const char* fontNames[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};for(int i=0;i<10;++i)backgrounds.addItem(100+i,bgNames[i],true,appearanceBackground.getSelectedId()==i+1);for(int i=0;i<12;++i)accents.addItem(200+i,acNames[i],true,appearanceAccent.getSelectedId()==i+1);for(int i=0;i<20;++i)fonts.addItem(500+i,fontNames[i],true,ReadableLookAndFeel::selectedFontName()==fontNames[i]);menu.addSubMenu("Couleur du fond",backgrounds);menu.addSubMenu("Couleur des traits",accents);menu.addSubMenu(juce::String::fromUTF8(u8"Police d'\u00e9criture"),fonts);juce::PopupMenu pcOctaves;for(int octave=1;octave<=6;++octave)pcOctaves.addItem(400+octave,"Do"+juce::String(octave),true,pcOctaveChoice.getSelectedId()==octave);menu.addSeparator();menu.addSubMenu("Octave du clavier PC",pcOctaves);menu.addItem(300,juce::String::fromUTF8(u8"Clavier PC activ\u00e9"),true,pcKeyboardButton.getToggleState());menu.addSeparator();menu.addItem(301,"Diagnostic encodage Windows / JUCE...");showPopup(settingsMenuButton,std::move(menu),[this](int id){if(id>=100&&id<110)appearanceBackground.setSelectedId(id-99);else if(id>=200&&id<212)appearanceAccent.setSelectedId(id-199);else if(id>=500&&id<520){const char* names[]={"Arial","Arial Narrow","Bahnschrift","Calibri","Cambria","Candara","Comic Sans MS","Consolas","Courier New","Franklin Gothic Medium","Georgia","Impact","Lucida Console","Microsoft Sans Serif","Segoe UI","Segoe UI Semibold","Tahoma","Times New Roman","Trebuchet MS","Verdana"};ReadableLookAndFeel::selectedFontName()=names[id-500];settings->setValue("uiFont",ReadableLookAndFeel::selectedFontName());settings->saveIfNeeded();repaint();for(auto* c:getChildren())c->repaint();timeline.repaint();pinnedWaveform.repaint();}else if(id>=401&&id<=406)pcOctaveChoice.setSelectedId(id-400);else if(id==300)pcKeyboardButton.triggerClick();else if(id==301){if(!encodingDiagnosticWindow){encodingDiagnosticWindow=std::make_unique<juce::DocumentWindow>("Diagnostic encodage",juce::Colour(0xff202020),juce::DocumentWindow::closeButton);encodingDiagnosticWindow->setUsingNativeTitleBar(true);encodingDiagnosticWindow->setContentOwned(new EncodingDiagnosticComponent(),true);encodingDiagnosticWindow->setResizable(false,false);encodingDiagnosticWindow->centreWithSize(620,310);encodingDiagnosticWindow->setVisible(true);}encodingDiagnosticWindow->toFront(true);}});};
          volumeLabel.setText("Volume",juce::dontSendNotification);volumeSlider.setRange(0.0,200.0,1.0);volumeSlider.setTextBoxStyle(juce::Slider::TextBoxRight,false,54,22);volumeSlider.setTextValueSuffix(" %");volumeSlider.setValue(settings->getDoubleValue("masterVolume",100.0),juce::dontSendNotification);state->masterVolume.store((float)(volumeSlider.getValue()/100.0));volumeSlider.onValueChange=[this]{state->masterVolume.store((float)(volumeSlider.getValue()/100.0));settings->setValue("masterVolume",volumeSlider.getValue());settings->saveIfNeeded();};
          newProject.setButtonText("Nouveau projet");newProject.onClick=[this]{newProjectAction();};
@@ -2933,7 +2969,7 @@ public:
         }
         startTimerHz(10);
     }
-    ~MainView() override {markerEditorWindow.reset();releasePcKeys();removeKeyListener(this);cancelPreload("Fermeture du logiciel.");for(auto& window:riffWindows)window.reset();if(outputWindow)outputWindow->detachVideo();outputWindow.reset();videoView.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
+    ~MainView() override {looperWindow.reset();markerEditorWindow.reset();releasePcKeys();removeKeyListener(this);cancelPreload("Fermeture du logiciel.");for(auto& window:riffWindows)window.reset();if(outputWindow)outputWindow->detachVideo();outputWindow.reset();videoView.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
     void paint(juce::Graphics& g) override {
         g.fillAll(ReadableLookAndFeel::background());
         g.setColour(ReadableLookAndFeel::neon());
@@ -3210,6 +3246,7 @@ public:
         saveMarkers();timeline.repaint();rebuildNoteChoice();
         videoStatus.setText(juce::String::fromUTF8(u8"Marqueurs regroup\u00e9s sur les notes cons\u00e9cutives, de Do vers le haut. Les positions dans la vid\u00e9o sont conserv\u00e9es."),juce::dontSendNotification);
     }
+    void openLooperWindow(){if(!looperWindow)looperWindow=std::make_unique<LooperWindow>(state);looperWindow->setVisible(true);looperWindow->toFront(true);}
     void openRiffEditor(int trackIndex) {
         const int index=juce::jlimit(0,3,trackIndex);
         if(!riffWindows[(size_t)index]) riffWindows[(size_t)index]=std::make_unique<RiffSequencerWindow>(state,index,[this]{markProjectDirty();});
@@ -3968,7 +4005,7 @@ private:
     juce::ToggleButton reverbEnabledButton,delayEnabledButton,chorusEnabledButton,flangerEnabledButton;
     juce::ComboBox reverbStyleBox,bpmBox,divisionBox;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
-    juce::TextButton videoModeButton,openVideo,addVideoTrackButton,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,clearAllMarkersButton,undoMarkersButton,redoMarkersButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,unloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;std::unique_ptr<EffectsWindow> effectsWindow;
+    juce::TextButton videoModeButton,openVideo,addVideoTrackButton,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,clearAllMarkersButton,undoMarkersButton,redoMarkersButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,unloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;std::unique_ptr<EffectsWindow> effectsWindow;std::unique_ptr<LooperWindow> looperWindow;
 };
 
 class MainWindow final : public juce::DocumentWindow {
