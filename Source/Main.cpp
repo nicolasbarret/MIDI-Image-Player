@@ -1992,7 +1992,7 @@ private:
         for (int encoded : triggers) {const int track=juce::jlimit(0,3,encoded/MaxNotes),noteIndex=encoded%MaxNotes;if(track==state->selectedMidiVideoTrack.load()&&triggerClip(noteIndex))continue;double marker=-1.0;{const juce::ScopedLock sl(state->lock);const auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];if(!list.empty())marker=list.front();}if(marker>=0.0)previewMarkerOnTrack(track,marker);}
     }
 
-    vlcplayer::VideoView* videoPlayerAt(int i)const{if(i==0)return const_cast<vlcplayer::VideoView*>(&sourceVideo);if(i>0&&(size_t)(i-1)<additionalVideoTracks.size())return additionalVideoTracks[(size_t)(i-1)].get();return nullptr;}
+    vlcplayer::VideoView* videoPlayerAt(int i)const{if(i==0)return const_cast<vlcplayer::VideoView*>(&sourceVideo);if(i>0&&(size_t)(i-1)<additionalVideoTracks.size())return additionalVideoTracks[(size_t)(i-1)].player.get();return nullptr;}
     std::shared_ptr<VideoState> state;
     vlcplayer::VideoView sourceVideo;
     struct VideoTrackSlot { juce::String id; juce::File file; std::unique_ptr<vlcplayer::VideoView> player; };
