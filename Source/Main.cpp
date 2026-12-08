@@ -1768,21 +1768,19 @@ public:
         clipPlayer.stop();
         audioClipSource.stop();
         clipPlayer.setVisible(false);
-        sourceVideo.setVisible(true);
-        sourceVideo.setOutputVisible(true);
         clipMode = false;
-        sourceVideo.setPlayPosition(juce::jmax(0.0, seconds));
+        if(auto* player=videoPlayerAt(state->selectedMidiVideoTrack.load())){player->setVisible(true);player->setOutputVisible(true);player->setPlayPosition(juce::jmax(0.0,seconds));}
 
     }
 
     double position() const
     {
-        return clipMode ? clipPlayer.position() : sourceVideo.getPlayPosition();
+        if(clipMode)return clipPlayer.position();if(auto* player=videoPlayerAt(state->selectedMidiVideoTrack.load()))return player->getPlayPosition();return 0.0;
     }
 
     double duration() const
     {
-        return sourceVideo.getVideoDuration();
+        if(auto* player=videoPlayerAt(state->selectedMidiVideoTrack.load()))return player->getVideoDuration();return 0.0;
     }
 
     juce::String diagnostic() const
@@ -1790,7 +1788,8 @@ public:
         if (clipMode)
             return clipPlayer.isPlaying() ? juce::String::fromUTF8(u8"Clip MIDI en lecture (images en m\u00e9moire).")
                                           : juce::String::fromUTF8(u8"Clip MIDI pr\u00eat.");
-        return sourceVideo.playbackDiagnostic();
+        if(auto* player=videoPlayerAt(state->selectedMidiVideoTrack.load()))return player->playbackDiagnostic();
+        return juce::String::fromUTF8(u8"Aucune vidéo sélectionnée.");
     }
 
      void setPreparedClip(int noteIndex, PreparedClip clip, double clipSeconds)
