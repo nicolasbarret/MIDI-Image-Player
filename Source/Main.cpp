@@ -3807,7 +3807,7 @@ private:
         auto data=juce::JSON::parse(file.loadFileAsString());
         if(!data.isObject()){videoStatus.setText(juce::String::fromUTF8(u8"Projet illisible ou endommag\u00e9"),juce::dontSendNotification);return;}
         auto* obj=data.getDynamicObject();auto markers=obj->getProperty("markers");
-        markersByVideo.clear();
+        markersByVideo.clear();activeMarkerVideoPath.clear();activeMarkerVideoFile={};
         auto savedMarkerSets=obj->getProperty("markerSets");
         if(savedMarkerSets.isArray()) for(int setIndex=0;setIndex<savedMarkerSets.size();++setIndex) {
             auto* markerSet=savedMarkerSets[setIndex].getDynamicObject();
