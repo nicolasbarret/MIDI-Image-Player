@@ -3356,6 +3356,7 @@ private:
         {
             const juce::ScopedLock sl(state->lock);
             state->markers=snapshot;
+            const int activeIndex=markerVideoFiles.indexOf(juce::File(activeMarkerVideoPath));if(activeIndex>=0&&activeIndex<4)state->videoMarkers[(size_t)activeIndex]=snapshot;
             for(int i=0;i<MaxNotes;++i)
                 settings->setValue("markers"+juce::String(i),markerString(state->markers[(size_t)i]));
         }
@@ -3750,6 +3751,9 @@ private:
             obj->setProperty("riffPattern"+juce::String(track+1),riffPattern);
             obj->setProperty("riffLengths"+juce::String(track+1),riffLengths);
             obj->setProperty("trackMuteCC"+juce::String(track+1),state->trackMuteCC[(size_t)track].load());
+            obj->setProperty("videoZoneStart"+juce::String(track+1),state->videoZoneStart[(size_t)track].load());
+            obj->setProperty("videoZoneEnd"+juce::String(track+1),state->videoZoneEnd[(size_t)track].load());
+            obj->setProperty("videoZoneColour"+juce::String(track+1),state->videoZoneColour[(size_t)track].load());
         }
         // Keep legacy fields for projects opened by earlier versions.
         juce::String legacyPattern, legacyLengths;
@@ -3826,6 +3830,7 @@ private:
         {
             const juce::ScopedLock sl(state->lock);
             state->octaveCount=juce::jlimit(1,MaxOctaves,obj->hasProperty("octaveCount")?(int)obj->getProperty("octaveCount"):1);
+            for(int track=0;track<4;++track){state->videoZoneStart[(size_t)track].store(obj->hasProperty("videoZoneStart"+juce::String(track+1))?(int)obj->getProperty("videoZoneStart"+juce::String(track+1)):settings->getIntValue("videoZoneStart"+juce::String(track+1),24+track*24));state->videoZoneEnd[(size_t)track].store(obj->hasProperty("videoZoneEnd"+juce::String(track+1))?(int)obj->getProperty("videoZoneEnd"+juce::String(track+1)):settings->getIntValue("videoZoneEnd"+juce::String(track+1),47+track*24));state->videoZoneColour[(size_t)track].store(obj->hasProperty("videoZoneColour"+juce::String(track+1))?(int)obj->getProperty("videoZoneColour"+juce::String(track+1)):settings->getIntValue("videoZoneColour"+juce::String(track+1),track));}
             octaveChoice.setSelectedId(state->octaveCount,juce::dontSendNotification);
             settings->setValue("octaveCount",state->octaveCount);
             for(int i=0;i<MaxNotes;++i) state->markers[(size_t)i]=(markers.isArray()&&i<markers.size())?parseMarkers(markers[i].toString()):std::vector<double>{};
