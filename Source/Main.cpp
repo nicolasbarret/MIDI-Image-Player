@@ -353,8 +353,7 @@ public:
             float y=top+i*trackH;
             const int detectedIndex=state->lastDetectedMidiIndex.load();
             const int detectedTrack=state->lastDetectedMidiTrack.load();
-            const bool detectedRow=(detectedIndex==i && detectedTrack==state->selectedMidiVideoTrack.load() &&
-                juce::Time::getMillisecondCounter()-state->lastDetectedMidiMs.load()<1800);
+            const bool detectedRow=(detectedIndex==i && detectedTrack==state->selectedMidiVideoTrack.load());
             const auto detectedColour=videoZoneColour(state->videoZoneColour[(size_t)juce::jlimit(0,3,detectedTrack)].load());
             g.setColour(detectedRow?detectedColour.withAlpha(0.38f):ReadableLookAndFeel::panel().darker(i%2?0.04f:0.12f));
             g.fillRect(left,y,r.getWidth()-left-right,trackH-1.0f);
@@ -3411,6 +3410,8 @@ private:
             const int detectedTrack=state->lastDetectedMidiTrack.load();
             const int detectedIndex=state->lastDetectedMidiIndex.load();
             if(detectedTrack>=0 && detectedTrack<markerVideoFiles.size() && detectedIndex>=0 && detectedIndex<MaxNotes){
+                const int neededOctaves=juce::jlimit(1,MaxOctaves,(detectedIndex/PitchCount)+1);
+                if(neededOctaves>state->octaveCount)changeOctaveCount(neededOctaves);
                 selectMarkerVideo(detectedTrack);
                 noteChoice.setSelectedId(detectedIndex+1,juce::dontSendNotification);
                 timeline.repaint();
