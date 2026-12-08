@@ -104,6 +104,11 @@ struct VideoState {
     std::vector<LooperMidiEvent> looperMidiEvents,looperMidiBackup;size_t looperMidiPlaybackIndex=0;
     juce::File file;
     std::array<std::vector<double>,MaxNotes> markers;
+    std::array<std::array<std::vector<double>,MaxNotes>,4> videoMarkers;
+    std::array<std::atomic<int>,4> videoZoneStart{{24,48,72,96}};
+    std::array<std::atomic<int>,4> videoZoneEnd{{47,71,95,119}};
+    std::array<std::atomic<int>,4> videoZoneColour{{0,1,2,3}};
+    std::atomic<int> learnVideoZoneEdge{-1};
     int octaveCount=1;
     double duration=0.0, playhead=0.0;
     std::deque<int> pendingTriggers;
@@ -206,32 +211,20 @@ private:
                         }
                 }
             }
-            if(m.isNoteOff()) {
-                const int clipIndex=m.getNoteNumber()-24;
-                if(clipIndex>=0 && clipIndex<state->octaveCount*PitchCount) {
-                    state->pendingNoteOffs.push_back(clipIndex);
-                    while(state->pendingNoteOffs.size()>128) state->pendingNoteOffs.pop_front();
-                    if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),clipIndex,false});}
-                    dispatch=true;
-                }
-            }
+            auto mappedNote=[this](int midiNote) {
+                for(int track=0;track<4;++track) {const int a=state->videoZoneStart[(size_t)track].load(),b=state->videoZoneEnd[(size_t)track].load();const int low=juce::jmin(a,b),high=juce::jmax(a,b);if(midiNote>=low&&midiNote<=high)return track*MaxNotes+(midiNote-low);}
+                const int legacy=midiNote-24;if(legacy>=0&&legacy<state->octaveCount*PitchCount)return juce::jlimit(0,3,state->selectedMidiVideoTrack.load())*MaxNotes+legacy;return -1;
+            };
             if(m.isNoteOn()) {
-                const int midiNote=m.getNoteNumber();
-                const int clipIndex=midiNote-24; // MIDI Do1 is note 24
-                if(clipIndex>=0 && clipIndex<state->octaveCount*PitchCount) {
-                    if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),clipIndex,true});}
-                    auto& list=state->markers[(size_t)clipIndex];
-                    state->lastPlayedNote=clipIndex;
-                    if(!list.empty()) {
-                        double chosen=list.front(), best=std::abs(chosen-state->playhead);
-                        for(double t:list){double d=std::abs(t-state->playhead);if(d<best){best=d;chosen=t;}}
-                        state->playhead=chosen;
-                        state->pendingTriggers.push_back(clipIndex);
-                        while(state->pendingTriggers.size()>128) state->pendingTriggers.pop_front();
-                        dispatch=true;
-                    }
-                }
+                const int learn=state->learnVideoZoneEdge.load();
+                if(learn>=0&&learn<8){const int track=learn/2;if((learn%2)==0)state->videoZoneStart[(size_t)track].store(m.getNoteNumber());else state->videoZoneEnd[(size_t)track].store(m.getNoteNumber());state->learnVideoZoneEdge.store(-1);dispatch=true;}
+                else {const int encoded=mappedNote(m.getNoteNumber());if(encoded>=0&&encoded<4*MaxNotes){const int track=encoded/MaxNotes,noteIndex=encoded%MaxNotes;
+                    if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),encoded,true});}
+                    auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];state->lastPlayedNote=noteIndex;
+                    if(!list.empty()){double chosen=list.front(),best=std::abs(chosen-state->playhead);for(double t:list){double distance=std::abs(t-state->playhead);if(distance<best){best=distance;chosen=t;}}state->playhead=chosen;state->pendingTriggers.push_back(encoded);while(state->pendingTriggers.size()>128)state->pendingTriggers.pop_front();dispatch=true;}
+                }}
             }
+            if(m.isNoteOff()){const int encoded=mappedNote(m.getNoteNumber());if(encoded>=0&&encoded<4*MaxNotes){state->pendingNoteOffs.push_back(encoded);while(state->pendingNoteOffs.size()>128)state->pendingNoteOffs.pop_front();if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),encoded,false});}dispatch=true;}}
             if(dispatch) notify=state->dispatchPlayback;
         }
         // MIDI Player is a video-trigger player, not a MIDI sound generator.
@@ -1979,12 +1972,11 @@ private:
         }
     }
 
-    void previewMarker(double seconds) {
-        auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load());if(!p||!p->isAvailable())return;
-        clipPlayer.stop();audioClipSource.stop();clipPlayer.setVisible(false);clipMode=false;
+    void previewMarker(double seconds) { previewMarkerOnTrack(state->selectedMidiVideoTrack.load(),seconds); }
+    void previewMarkerOnTrack(int track,double seconds) {
+        auto* p=videoPlayerAt(track);if(!p||!p->isAvailable())return;clipPlayer.stop();audioClipSource.stop();clipPlayer.setVisible(false);clipMode=false;
         for(int i=0;i<videoTrackCount();++i)if(auto* other=videoPlayerAt(i)){if(other!=p)other->pause();if(markerEditorMode)other->setVisible(other==p);}
-        p->setOutputVisible(true);p->setPlayPosition(juce::jmax(0.0,seconds));p->play();
-        previewEndMs=juce::Time::getMillisecondCounter()+(juce::uint32)juce::roundToInt(clipPreviewDuration*1000.0);
+        p->setVisible(true);p->setOutputVisible(true);p->setPlayPosition(juce::jmax(0.0,seconds));p->play();previewEndMs=juce::Time::getMillisecondCounter()+(juce::uint32)juce::roundToInt(clipPreviewDuration*1000.0);
     }
     void handleAsyncUpdate() override
     {
@@ -2000,24 +1992,12 @@ private:
             fadeAudio = state->fadeAudioOnNoteOff;
             audioFadeDuration = state->fadeAudioDurationMs;
         }
-        for (int note : releases) {
-            clipPlayer.releaseNote(note, fadeVideo, videoFadeDuration);
-            audioClipSource.releaseNote(note, fadeAudio, audioFadeDuration);
-        }
+        for (int encoded : releases) {const int note=encoded%MaxNotes;if(encoded/MaxNotes==0){clipPlayer.releaseNote(note,fadeVideo,videoFadeDuration);audioClipSource.releaseNote(note,fadeAudio,audioFadeDuration);}}
 
         // Process every queued MIDI hit in arrival order. AsyncUpdater may coalesce
         // notifications, so using only triggers.back() silently dropped fast notes.
         // The display naturally ends on the newest hit, while each hit is dispatched.
-        for (int noteIndex : triggers) {
-            if(!triggerClip(noteIndex)) {
-                double marker=-1.0;
-                { const juce::ScopedLock sl(state->lock);
-                  if(noteIndex>=0 && noteIndex<(int)state->markers.size() && !state->markers[(size_t)noteIndex].empty())
-                      marker=state->markers[(size_t)noteIndex].front();
-                }
-                if(marker>=0.0) previewMarker(marker);
-            }
-        }
+        for (int encoded : triggers) {const int track=juce::jlimit(0,3,encoded/MaxNotes),noteIndex=encoded%MaxNotes;if(track==0&&triggerClip(noteIndex))continue;double marker=-1.0;{const juce::ScopedLock sl(state->lock);const auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];if(!list.empty())marker=list.front();}if(marker>=0.0)previewMarkerOnTrack(track,marker);}
     }
 
     vlcplayer::VideoView* videoPlayerAt(int i)const{if(i==0)return const_cast<vlcplayer::VideoView*>(&sourceVideo);if(i>0&&(size_t)(i-1)<additionalVideoTracks.size())return additionalVideoTracks[(size_t)(i-1)].get();return nullptr;}
@@ -2647,7 +2627,8 @@ public:
         settings=std::make_unique<juce::PropertiesFile>(o);
         auto path=settings->getValue("video");
         clipDuration = juce::jlimit(0.2, 8.0, settings->getDoubleValue("clipDuration", 2.0));
-        for(int i=0;i<MaxNotes;++i){auto key="markers"+juce::String(i);state->markers[(size_t)i]=parseMarkers(settings->getValue(key));}
+        for(int i=0;i<MaxNotes;++i){auto key="markers"+juce::String(i);state->markers[(size_t)i]=parseMarkers(settings->getValue(key));state->videoMarkers[0][(size_t)i]=state->markers[(size_t)i];}
+        for(int track=0;track<4;++track){state->videoZoneStart[(size_t)track].store(settings->getIntValue("videoZoneStart"+juce::String(track+1),24+track*24));state->videoZoneEnd[(size_t)track].store(settings->getIntValue("videoZoneEnd"+juce::String(track+1),47+track*24));state->videoZoneColour[(size_t)track].store(settings->getIntValue("videoZoneColour"+juce::String(track+1),track));}
         state->octaveCount=juce::jlimit(1,MaxOctaves,settings->getIntValue("octaveCount",1));
         timelineViewport.setViewedComponent(&timeline,false); timeline.refreshHeight(); addAndMakeVisible(pinnedWaveform); addAndMakeVisible(timelineViewport); addAndMakeVisible(arrangementTimeline); addAndMakeVisible(*videoView); videoStatus.setColour(juce::Label::textColourId,juce::Colour(0xff39ff14));videoStatus.setText(juce::String::fromUTF8(u8"Aucune vid\u00e9o charg\u00e9e"),juce::dontSendNotification);
         ReadableLookAndFeel::selectedFontName()=settings->getValue("uiFont","Tahoma");
