@@ -1696,9 +1696,9 @@ public:
     }
     void setMarkerEditorMode(bool v){markerEditorMode=v;resized();}
     void setSelectedVideoTrack(int i){state->selectedMidiVideoTrack.store(juce::jlimit(0,3,i));resized();}
-    void playSelectedVideo(){const int selected=juce::jlimit(0,videoTrackCount()-1,state->selectedMidiVideoTrack.load());if(auto* p=videoPlayerAt(selected)){clipPlayer.stop();audioClipSource.stop();clipMode=false;clipPlayer.setVisible(false);for(int i=0;i<videoTrackCount();++i)if(auto* other=videoPlayerAt(i)){if(i!=selected)other->pause();other->setVisible(i==selected || !markerEditorMode);other->setOutputVisible(true);}p->setVisible(true);p->setOutputVisible(true);p->play();}}
-    void pauseSelectedVideo(){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))p->pause();}
-    void stopSelectedVideo(){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))p->stop();}
+    void playSelectedVideo(){const int selected=juce::jlimit(0,videoTrackCount()-1,state->selectedMidiVideoTrack.load());if(auto* p=videoPlayerAt(selected)){clipPlayer.stop();audioClipSource.stop();timelineAudioSource.stop();clipMode=false;clipPlayer.setVisible(false);for(int i=0;i<videoTrackCount();++i)if(auto* other=videoPlayerAt(i)){if(i!=selected)other->pause();other->setVisible(i==selected || !markerEditorMode);other->setOutputVisible(true);}p->setVisible(true);p->setOutputVisible(true);p->play();}}
+    void pauseSelectedVideo(){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))p->pause();timelineAudioSource.stop();}
+    void stopSelectedVideo(){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))p->stop();timelineAudioSource.stop();}
     void seekSelectedVideo(double t){if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))p->setPlayPosition(juce::jmax(0.0,t));}
     double selectedVideoPosition()const{if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))return p->getPlayPosition();return 0.0;}
     double selectedVideoDuration()const{if(auto* p=videoPlayerAt(state->selectedMidiVideoTrack.load()))return p->getVideoDuration();return 0.0;}
@@ -2941,7 +2941,7 @@ public:
         noteChoice.onChange=[this]{updatePreloadSelectionText();timeline.focusMarker(noteChoice.getSelectedId()-1);pinnedWaveform.repaint();};
         timeline.changed=[this](int noteIndex){saveMarkers(noteIndex);};
         timeline.viewChanged=[this]{pinnedWaveform.repaint();};
-        timeline.seeked=[this](double t){videoView->seekSelectedVideo(t);};
+        timeline.seeked=[this](double t){videoView->seekSelectedVideo(t);if(!videoView->selectedVideoIsPlaying())videoView->previewTimelineAudio(t);};
         timeline.previewStopped=[this]{};
         timeline.analysisRangeChanged=[this](double a,double b){videoStatus.setText(juce::String::fromUTF8(u8"Zone d\u2019analyse s\u00e9lectionn\u00e9e : ")+juce::String(a,2)+juce::String::fromUTF8(u8" \u00e0 ")+juce::String(b,2)+juce::String::fromUTF8(u8" s. La prochaine d\u00e9tection sera limit\u00e9e \u00e0 cette plage."),juce::dontSendNotification);};
         inputLabel.setText(juce::String::fromUTF8(u8"Entr\u00e9e MIDI"),juce::dontSendNotification);outputLabel.setText("Sortie MIDI (loopMIDI)",juce::dontSendNotification);
