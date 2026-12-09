@@ -357,7 +357,7 @@ public:
             const auto detectedColour=videoZoneColour(state->videoZoneColour[(size_t)juce::jlimit(0,3,detectedTrack)].load());
             g.setColour(detectedRow?detectedColour.withAlpha(0.38f):ReadableLookAndFeel::panel().darker(i%2?0.04f:0.12f));
             g.fillRect(left,y,r.getWidth()-left-right,trackH-1.0f);
-            if(detectedRow){g.setColour(detectedColour);g.drawRect((int)left,(int)y,(int)(r.getWidth()-left-right),(int)trackH-1,2.0f);}
+            if(detectedRow){g.setColour(detectedColour);g.drawRect(juce::Rectangle<int>((int)left,(int)y,(int)(r.getWidth()-left-right),(int)trackH-1),2);}
             g.setColour(detectedRow?detectedColour.brighter(0.55f):juce::Colour(0xffd8ffd1));
             const int labelTrack=juce::jlimit(0,3,state->selectedMidiVideoTrack.load());
             const int labelMidi=state->videoZoneStart[(size_t)labelTrack].load()+i;
