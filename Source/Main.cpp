@@ -609,18 +609,18 @@ class ClipAudioSource final : public juce::AudioSource {
 public:
     void prepareToPlay(int, double rate) override { const juce::ScopedLock sl(lock); outputRate=juce::jmax(1.0,rate); }
     void releaseResources() override { const juce::ScopedLock sl(lock); voices.clear(); }
-    void setClip(int note, std::shared_ptr<juce::AudioBuffer<float>> audio,double rate) {
+    void setClip(int track, int note, std::shared_ptr<juce::AudioBuffer<float>> audio,double rate) {
         if (!audio || audio->getNumSamples() == 0) return;
         const juce::ScopedLock sl(lock);
         // Each trigger owns an independent voice. A new note never rewinds or cuts
         // audio that is already playing. Bound the voice count to avoid runaway use.
         if (voices.size() >= 64) voices.erase(voices.begin());
-        voices.push_back({note, std::move(audio), juce::jmax(1.0,rate), 0.0});
+        voices.push_back({track, note, std::move(audio), juce::jmax(1.0,rate), 0.0});
     }
     void pause(){const juce::ScopedLock sl(lock);paused=true;}
     void resume(){const juce::ScopedLock sl(lock);paused=false;}
     void stop(){const juce::ScopedLock sl(lock);voices.clear();paused=false;}
-    void releaseNote(int note, bool fade, int durationMs){const juce::ScopedLock sl(lock); const int total=juce::jmax(1,(int)std::round(outputRate*(double)juce::jlimit(10,5000,durationMs)/1000.0)); for(auto it=voices.begin();it!=voices.end();){if(it->note!=note){++it;continue;}if(!fade){it=voices.erase(it);continue;}it->fadeTotalSamples=total;it->fadeRemainingSamples=total;it->fading=true;++it;}}
+    void releaseNote(int track, int note, bool fade, int durationMs){const juce::ScopedLock sl(lock); const int total=juce::jmax(1,(int)std::round(outputRate*(double)juce::jlimit(10,5000,durationMs)/1000.0)); for(auto it=voices.begin();it!=voices.end();){if(it->track!=track || it->note!=note){++it;continue;}if(!fade){it=voices.erase(it);continue;}it->fadeTotalSamples=total;it->fadeRemainingSamples=total;it->fading=true;++it;}}
     void setMuted(bool value){const juce::ScopedLock sl(lock);muted=value;}
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override {
         info.clearActiveBufferRegion();
@@ -651,7 +651,7 @@ public:
     }
 private:
     struct Voice {
-        int note=-1;
+        int track=0, note=-1;
         std::shared_ptr<juce::AudioBuffer<float>> clip;
         double sourceRate=44100.0, position=0.0;
         bool fading=false;
@@ -783,10 +783,10 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
         startTimerHz(FrameRate);
     }
 
-    void setClips(PreparedClipArray incoming, double secondsPerClip)
+    void setClips(PreparedClipArray, double secondsPerClip)
     {
         const juce::ScopedLock sl(lock);
-        clips = std::move(incoming);
+        for (auto& trackClips : clips) trackClips = PreparedClipArray{};
         clipDuration = juce::jlimit(0.2, 8.0, secondsPerClip);
         activeClip = -1;
         playing = false;
@@ -796,14 +796,14 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
         repaint();
     }
 
-    void setClip(int index, PreparedClip clip, double secondsPerClip)
+    void setClip(int track, int index, PreparedClip clip, double secondsPerClip)
     {
-        if (index < 0 || index >= (int) clips.size())
+        if (track < 0 || track >= 4 || index < 0 || index >= MaxNotes)
             return;
         const juce::ScopedLock sl(lock);
-        clips[(size_t) index] = std::move(clip);
+        clips[(size_t) track][(size_t) index] = std::move(clip);
         clipDuration = juce::jlimit(0.2, 8.0, secondsPerClip);
-        if (activeClip == index)
+        if (activeTrack == track && activeClip == index)
         {
             activeClip = -1;
             playing = false;
@@ -814,13 +814,13 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
         repaint();
     }
 
-    void clearClip(int index)
+    void clearClip(int track, int index)
     {
-        if (index < 0 || index >= (int) clips.size())
+        if (track < 0 || track >= 4 || index < 0 || index >= MaxNotes)
             return;
         const juce::ScopedLock sl(lock);
-        clips[(size_t) index] = PreparedClip{};
-        if (activeClip == index)
+        clips[(size_t) track][(size_t) index] = PreparedClip{};
+        if (activeTrack == track && activeClip == index)
         {
             activeClip = -1;
             playing = false;
@@ -831,27 +831,28 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
         repaint();
     }
 
-    std::shared_ptr<juce::AudioBuffer<float>> audioForClip(int index) const {
+    std::shared_ptr<juce::AudioBuffer<float>> audioForClip(int track, int index) const {
         const juce::ScopedLock sl(lock);
-        return index>=0 && index<(int)clips.size() ? clips[(size_t)index].audio : nullptr;
+        return track>=0 && track<4 && index>=0 && index<MaxNotes ? clips[(size_t)track][(size_t)index].audio : nullptr;
     }
-    double audioRateForClip(int index) const {
+    double audioRateForClip(int track, int index) const {
         const juce::ScopedLock sl(lock);
-        return index>=0 && index<(int)clips.size() ? clips[(size_t)index].audioSampleRate : 44100.0;
+        return track>=0 && track<4 && index>=0 && index<MaxNotes ? clips[(size_t)track][(size_t)index].audioSampleRate : 44100.0;
     }
 
-    bool trigger(int clipIndex)
+    bool trigger(int track, int clipIndex)
     {
         {
             const juce::ScopedLock sl(lock);
-            if (clipIndex < 0 || clipIndex >= (int) clips.size())
+            if (track < 0 || track >= 4 || clipIndex < 0 || clipIndex >= MaxNotes)
                 return false;
 
-            auto& clip = clips[(size_t) clipIndex];
+            auto& clip = clips[(size_t) track][(size_t) clipIndex];
             if (clip.frames.empty() || !clip.frames.front().isValid())
                 return false;
 
             activeClip = clipIndex;
+            activeTrack = track;
             fading = false;
             playing = true;
             paused = false;
@@ -866,10 +867,10 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
         return true;
     }
 
-    void releaseNote(int clipIndex, bool fade, int fadeMilliseconds)
+    void releaseNote(int track, int clipIndex, bool fade, int fadeMilliseconds)
     {
         const juce::ScopedLock sl(lock);
-        if (activeClip != clipIndex) return;
+        if (activeTrack != track || activeClip != clipIndex) return;
         playing = false;
         paused = false;
         if(fade && currentImage.isValid()) {
@@ -1041,7 +1042,7 @@ private:
             if (fading) { if (juce::Time::getMillisecondCounter()-fadeStartMs >= (juce::uint32)fadeDurationMs) { fading=false; activeClip=-1; currentImage=juce::Image(); displayedFrame=-1; changed=true; } else changed=true; }
             if (activeClip >= 0 && !paused && playing)
             {
-                const auto& clip = clips[(size_t) activeClip];
+                const auto& clip = clips[(size_t) activeTrack][(size_t) activeClip];
                 if (!clip.frames.empty()) {
                     const auto elapsedMs = juce::Time::getMillisecondCounter() - startTimeMs;
                     int wanted = juce::jlimit(0, (int) clip.frames.size() - 1,
@@ -1061,7 +1062,7 @@ private:
                         const int burst = juce::jmax(1, (int)std::round(1.0f + (1.0f-chaos)*7.0f));
                         const int cycle = juce::jmax(1, (int)std::round(FrameRate * (0.32f - chaos*0.27f)));
                         const int phase = elapsedFrames % cycle;
-                        const int seed = (elapsedFrames / cycle) * 7919 + activeClip * 131;
+                        const int seed = (elapsedFrames / cycle) * 7919 + activeTrack * 104729 + activeClip * 131;
                         juce::Random rng(seed);
                         if (phase < burst || rng.nextFloat() < chaos * 0.22f)
                             wanted = rng.nextInt((int)clip.frames.size());
@@ -1085,7 +1086,7 @@ private:
 
     std::shared_ptr<VideoState> state;
     mutable juce::CriticalSection lock;
-    PreparedClipArray clips;
+    std::array<PreparedClipArray, 4> clips{};
     juce::Image currentImage;
     std::deque<juce::Image> echoHistory;
     std::uint64_t imageRevision = 0;
@@ -1094,6 +1095,7 @@ private:
     juce::Image cachedEffectImage;
     bool effectCacheValid = false;
     int activeClip = -1;
+    int activeTrack = 0;
     int displayedFrame = -1;
     bool playing = false;
     bool paused = false;
@@ -1800,25 +1802,25 @@ public:
         return juce::String::fromUTF8(u8"Aucune vidéo sélectionnée.");
     }
 
-     void setPreparedClip(int noteIndex, PreparedClip clip, double clipSeconds)
+     void setPreparedClip(int track, int noteIndex, PreparedClip clip, double clipSeconds)
     {
-        clipPlayer.setClip(noteIndex, std::move(clip), clipSeconds);
+        clipPlayer.setClip(track, noteIndex, std::move(clip), clipSeconds);
     }
 
-    void clearPreparedClip(int noteIndex)
+    void clearPreparedClip(int track, int noteIndex)
     {
-        clipPlayer.clearClip(noteIndex);
+        clipPlayer.clearClip(track, noteIndex);
     }
 
-    bool triggerClip(int pitchClass)
+    bool triggerClip(int track, int pitchClass)
     {
         syncFile();
 
         // Do not hide the working VLC source view unless the requested MIDI clip
         // is actually prepared and can start. This also makes missing clips harmless.
-        if (!clipPlayer.trigger(pitchClass))
+        if (!clipPlayer.trigger(track, pitchClass))
             return false;
-        audioClipSource.setClip(pitchClass, clipPlayer.audioForClip(pitchClass),clipPlayer.audioRateForClip(pitchClass));
+        audioClipSource.setClip(track, pitchClass, clipPlayer.audioForClip(track, pitchClass),clipPlayer.audioRateForClip(track, pitchClass));
 
         for(int i=0;i<videoTrackCount();++i)if(auto* player=videoPlayerAt(i)){
             player->pause();
@@ -1991,12 +1993,12 @@ private:
             fadeAudio = state->fadeAudioOnNoteOff;
             audioFadeDuration = state->fadeAudioDurationMs;
         }
-        for (int encoded : releases) {const int note=encoded%MaxNotes;if(encoded/MaxNotes==state->selectedMidiVideoTrack.load()){clipPlayer.releaseNote(note,fadeVideo,videoFadeDuration);audioClipSource.releaseNote(note,fadeAudio,audioFadeDuration);}}
+        for (int encoded : releases) {const int track=encoded/MaxNotes,note=encoded%MaxNotes;clipPlayer.releaseNote(track,note,fadeVideo,videoFadeDuration);audioClipSource.releaseNote(track,note,fadeAudio,audioFadeDuration);}
 
         // Process every queued MIDI hit in arrival order. AsyncUpdater may coalesce
         // notifications, so using only triggers.back() silently dropped fast notes.
         // The display naturally ends on the newest hit, while each hit is dispatched.
-        for (int encoded : triggers) {const int track=juce::jlimit(0,3,encoded/MaxNotes),noteIndex=encoded%MaxNotes;if(track==state->selectedMidiVideoTrack.load()&&triggerClip(noteIndex))continue;double marker=-1.0;{const juce::ScopedLock sl(state->lock);const auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];if(!list.empty())marker=list.front();}if(marker>=0.0)previewMarkerOnTrack(track,marker);}
+        for (int encoded : triggers) {const int track=juce::jlimit(0,3,encoded/MaxNotes),noteIndex=encoded%MaxNotes;if(track==state->selectedMidiVideoTrack.load()&&triggerClip(track,noteIndex))continue;double marker=-1.0;{const juce::ScopedLock sl(state->lock);const auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];if(!list.empty())marker=list.front();}if(marker>=0.0)previewMarkerOnTrack(track,marker);}
     }
 
     vlcplayer::VideoView* videoPlayerAt(int i)const{if(i==0)return const_cast<vlcplayer::VideoView*>(&sourceVideo);if(i>0&&(size_t)(i-1)<additionalVideoTracks.size())return additionalVideoTracks[(size_t)(i-1)].player.get();return nullptr;}
@@ -2230,8 +2232,8 @@ public:
     void previewTimelineAudio(double seconds) { view.previewTimelineAudio(seconds); }
     void stopTimelineAudio() { view.stopTimelineAudio(); }
     void setPreviewDuration(double seconds){view.setPreviewDuration(seconds);}
-    void setPreparedClip(int noteIndex, PreparedClip clip, double seconds) { view.setPreparedClip(noteIndex, std::move(clip), seconds); }
-    void clearPreparedClip(int noteIndex) { view.clearPreparedClip(noteIndex); }
+    void setPreparedClip(int track, int noteIndex, PreparedClip clip, double seconds) { view.setPreparedClip(track, noteIndex, std::move(clip), seconds); }
+    void clearPreparedClip(int track, int noteIndex) { view.clearPreparedClip(track, noteIndex); }
     void clearPreparedClips() { view.clearPreparedClips(); }
 private:
     VideoOutputView& view;
@@ -3627,7 +3629,8 @@ private:
     void startSelectedClipPreload(bool batchRun)
     {
         const int note = noteChoice.getSelectedId() - 1;
-        if (note < 0 || note >= state->octaveCount*PitchCount)
+        const int track = markerVideoFiles.indexOf(activeMarkerVideoFile);
+        if (note < 0 || note >= state->octaveCount*PitchCount || track < 0 || track >= markerVideoFiles.size())
             return;
 
         juce::File source=activeMarkerVideoFile;
@@ -3671,7 +3674,7 @@ private:
         juce::Component::SafePointer<MainView> safe(this);
         auto feedback = preloadFeedback;
         clipJobs.addJob(new ClipPreloadJob(source, note, markerStart, clipDuration, feedback,
-            [safe, generation, seconds = clipDuration, batchRun](int finishedNote,
+            [safe, generation, seconds = clipDuration, batchRun, track](int finishedNote,
                                                         PreparedClip clip,
                                                         juce::String message,
                                                         bool success) mutable
@@ -3681,9 +3684,9 @@ private:
 
                 safe->preloadNoteIndex = -1;
                 if (success)
-                    safe->outputWindow->setPreparedClip(finishedNote, std::move(clip), seconds);
+                    safe->outputWindow->setPreparedClip(track, finishedNote, std::move(clip), seconds);
                 else
-                    safe->outputWindow->clearPreparedClip(finishedNote);
+                    safe->outputWindow->clearPreparedClip(track, finishedNote);
 
                 {
                     const juce::ScopedLock sl(safe->preloadFeedback->lock);
@@ -3996,7 +3999,7 @@ private:
         if(changedNote >= 0 && changedNote < MaxNotes)
         {
             if(outputWindow)
-                outputWindow->clearPreparedClip(changedNote);
+                outputWindow->clearPreparedClip(juce::jmax(0, markerVideoFiles.indexOf(activeMarkerVideoFile)), changedNote);
             // Also invalidate a just-finished job whose UI callback may still be queued.
             if(preloadNoteIndex == changedNote)
                 cancelPreload("Marqueur " + noteLabel(changedNote)
