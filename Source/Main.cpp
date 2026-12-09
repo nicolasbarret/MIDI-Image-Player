@@ -790,6 +790,8 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
         activeClip = -1;
         playing = false;
         paused = false;
+        fading = false;
+        fadeAtClipEnd = false;
         currentImage = juce::Image();
         displayedFrame = -1;
         repaint();
@@ -807,6 +809,8 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
             activeClip = -1;
             playing = false;
             paused = false;
+            fading = false;
+            fadeAtClipEnd = false;
             currentImage = juce::Image();
             displayedFrame = -1;
         }
@@ -824,6 +828,8 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
             activeClip = -1;
             playing = false;
             paused = false;
+            fading = false;
+            fadeAtClipEnd = false;
             currentImage = juce::Image();
             displayedFrame = -1;
         }
@@ -853,6 +859,7 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
             activeClip = clipIndex;
             activeTrack = track;
             fading = false;
+            fadeAtClipEnd = false;
             playing = true;
             paused = false;
             startTimeMs = juce::Time::getMillisecondCounter();
@@ -870,18 +877,15 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
     {
         const juce::ScopedLock sl(lock);
         if (activeTrack != track || activeClip != clipIndex) return;
-        playing = false;
-        paused = false;
-        if(fade && currentImage.isValid()) {
+
+        // A MIDI note-off must not truncate the prepared video clip.
+        // Keep advancing frames until the clip's configured end, then apply
+        // the selected video fade (if enabled). Audio release remains separate.
+        fadeAtClipEnd = fade;
+        fadeDurationMs = juce::jlimit(10, 5000, fadeMilliseconds);
+        if (!playing && fadeAtClipEnd && currentImage.isValid() && !fading) {
             fading = true;
             fadeStartMs = juce::Time::getMillisecondCounter();
-            fadeDurationMs = juce::jlimit(10,5000,fadeMilliseconds);
-        } else {
-            activeClip = -1;
-            fading = false;
-            currentImage = juce::Image();
-            displayedFrame = -1;
-            ++imageRevision;
         }
         repaint();
     }
@@ -892,6 +896,8 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
         activeClip = -1;
         playing = false;
         paused = false;
+        fading = false;
+        fadeAtClipEnd = false;
         currentImage = juce::Image();
         displayedFrame = -1;
         ++imageRevision;
@@ -1075,7 +1081,19 @@ private:
                             currentImage=next;displayedFrame=wanted;++imageRevision;changed=true;
                         }
                     }
-                    if (elapsedMs >= (std::uint32_t) (clipDuration * 1000.0)) playing = false;
+                    if (elapsedMs >= (std::uint32_t) (clipDuration * 1000.0) && playing) {
+                        playing = false;
+                        if (fadeAtClipEnd && currentImage.isValid()) {
+                            fading = true;
+                            fadeStartMs = juce::Time::getMillisecondCounter();
+                        } else {
+                            activeClip = -1;
+                            currentImage = juce::Image();
+                            displayedFrame = -1;
+                            ++imageRevision;
+                            changed = true;
+                        }
+                    }
                 }
             }
         }
@@ -1099,6 +1117,7 @@ private:
     bool playing = false;
     bool paused = false;
     bool fading = false;
+    bool fadeAtClipEnd = false;
     std::uint32_t fadeStartMs = 0;
     int fadeDurationMs=300;
     double clipDuration = 3.0;
