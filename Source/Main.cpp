@@ -217,21 +217,20 @@ private:
                         }
                 }
             }
+            // The selected video is the only routing authority. Every video owns
+            // an independent marker bank, so Do1 can exist on all four videos.
             auto mappedNote=[this](int midiNote) {
-                if(state->videoZonesEnabled.load()) {
-                    for(int track=0;track<4;++track) {const int a=state->videoZoneStart[(size_t)track].load(),b=state->videoZoneEnd[(size_t)track].load();const int low=juce::jmin(a,b),high=juce::jmax(a,b);if(midiNote>=low&&midiNote<=high)return track*MaxNotes+(midiNote-low);}
-                    return -1;
-                }
-                const int legacy=midiNote-24;if(legacy>=0&&legacy<state->octaveCount*PitchCount)return juce::jlimit(0,3,state->selectedMidiVideoTrack.load())*MaxNotes+legacy;return -1;
+                const int noteIndex=midiNote-24;
+                if(noteIndex<0 || noteIndex>=state->octaveCount*PitchCount || noteIndex>=MaxNotes)return -1;
+                return juce::jlimit(0,3,state->selectedMidiVideoTrack.load())*MaxNotes+noteIndex;
             };
             if(m.isNoteOn()) {
-                const int learn=state->learnVideoZoneEdge.load();
-                if(learn>=0&&learn<8){const int track=learn/2;if((learn%2)==0)state->videoZoneStart[(size_t)track].store(m.getNoteNumber());else state->videoZoneEnd[(size_t)track].store(m.getNoteNumber());state->videoZonesEnabled.store(true);state->learnVideoZoneEdge.store(-1);dispatch=true;}
-                else {const int encoded=mappedNote(m.getNoteNumber());if(encoded>=0&&encoded<4*MaxNotes){const int track=encoded/MaxNotes,noteIndex=encoded%MaxNotes;
+                const int encoded=mappedNote(m.getNoteNumber());
+                if(encoded>=0&&encoded<4*MaxNotes){const int track=encoded/MaxNotes,noteIndex=encoded%MaxNotes;
                     if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),encoded,true});}
                     auto& list=state->videoMarkers[(size_t)track][(size_t)noteIndex];state->lastPlayedNote=noteIndex;state->lastDetectedMidiNote.store(m.getNoteNumber());state->lastDetectedMidiTrack.store(track);state->lastDetectedMidiIndex.store(noteIndex);state->lastDetectedMidiMs.store(juce::Time::getMillisecondCounter());
                     if(!list.empty()){double chosen=list.front(),best=std::abs(chosen-state->playhead);for(double t:list){double distance=std::abs(t-state->playhead);if(distance<best){best=distance;chosen=t;}}state->playhead=chosen;state->pendingTriggers.push_back(encoded);while(state->pendingTriggers.size()>128)state->pendingTriggers.pop_front();dispatch=true;}
-                }}
+                }
             }
             if(m.isNoteOff()){const int encoded=mappedNote(m.getNoteNumber());if(encoded>=0&&encoded<4*MaxNotes){state->pendingNoteOffs.push_back(encoded);while(state->pendingNoteOffs.size()>128)state->pendingNoteOffs.pop_front();if(state->looperMidiRecording.load()){int t=(int)(juce::Time::getMillisecondCounter()-state->looperMidiStartMs.load());int d=state->looperMidiDurationMs.load();if(state->looperMode.load()==3&&d>0)t%=d;state->looperMidiEvents.push_back({juce::jmax(0,t),encoded,false});}dispatch=true;}}
             if(dispatch) notify=state->dispatchPlayback;
@@ -2668,7 +2667,7 @@ public:
         addAndMakeVisible(fileMenuButton);addAndMakeVisible(effectsMenuButton);addAndMakeVisible(settingsMenuButton);addAndMakeVisible(volumeLabel);addAndMakeVisible(volumeSlider);
          addAndMakeVisible(newProject);addAndMakeVisible(openProject);addAndMakeVisible(saveProject);addAndMakeVisible(saveAsProject);addAndMakeVisible(riffButton);addAndMakeVisible(effectsButton);addAndMakeVisible(appearanceBackground);addAndMakeVisible(appearanceAccent);addAndMakeVisible(pcKeyboardButton);addAndMakeVisible(pcOctaveChoice);
          newProject.setVisible(false);openProject.setVisible(false);saveProject.setVisible(false);saveAsProject.setVisible(false);riffButton.setVisible(false);effectsButton.setVisible(false);appearanceBackground.setVisible(false);appearanceAccent.setVisible(false);pcKeyboardButton.setVisible(false);pcOctaveChoice.setVisible(false);
-        addAndMakeVisible(markerEditorButton);markerEditorButton.setButtonText(juce::String::fromUTF8(u8"Éditeur de marqueurs"));markerEditorButton.onClick=[this]{openMarkerEditor();};addAndMakeVisible(midiZonesButton);midiZonesButton.setButtonText("Zones MIDI");midiZonesButton.onClick=[this]{openMidiZonesWindow();};addAndMakeVisible(midiVideoChoice);for(int i=1;i<=4;++i)midiVideoChoice.addItem("Vidéo "+juce::String(i),i);midiVideoChoice.setSelectedId(settings->getIntValue("midiVideoTrack",1),juce::dontSendNotification);midiVideoChoice.onChange=[this]{selectMarkerVideo(midiVideoChoice.getSelectedId()-1);};addAndMakeVisible(videoModeButton);videoModeButton.setButtonText(juce::String::fromUTF8(u8"D\u00e9tacher la vid\u00e9o"));videoModeButton.onClick=[this]{toggleVideoMode();};addAndMakeVisible(openVideo);addAndMakeVisible(addVideoTrackButton);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
+        addAndMakeVisible(markerEditorButton);markerEditorButton.setButtonText(juce::String::fromUTF8(u8"Éditeur de marqueurs"));markerEditorButton.onClick=[this]{openMarkerEditor();};addAndMakeVisible(midiVideoChoice);for(int i=1;i<=4;++i)midiVideoChoice.addItem("Vidéo "+juce::String(i),i);midiVideoChoice.setSelectedId(settings->getIntValue("midiVideoTrack",1),juce::dontSendNotification);midiVideoChoice.onChange=[this]{selectMarkerVideo(midiVideoChoice.getSelectedId()-1);};addAndMakeVisible(videoModeButton);videoModeButton.setButtonText(juce::String::fromUTF8(u8"D\u00e9tacher la vid\u00e9o"));videoModeButton.onClick=[this]{toggleVideoMode();};addAndMakeVisible(openVideo);addAndMakeVisible(addVideoTrackButton);addAndMakeVisible(play);addAndMakeVisible(pause);addAndMakeVisible(stop);addAndMakeVisible(panicButton);addAndMakeVisible(addMarker);addAndMakeVisible(eraseMarker);addAndMakeVisible(autoMarkerButton);addAndMakeVisible(clearAllMarkersButton);addAndMakeVisible(undoMarkersButton);addAndMakeVisible(redoMarkersButton);addAndMakeVisible(detectionSensitivity);addAndMakeVisible(noteChoice);addAndMakeVisible(octaveChoice);addAndMakeVisible(clipDurationChoice);addAndMakeVisible(preloadClipButton);addAndMakeVisible(preloadAllButton);addAndMakeVisible(unloadAllButton);addAndMakeVisible(preloadProgressBar);addAndMakeVisible(preloadStatusLabel);addAndMakeVisible(videoStatus);
         fileMenuButton.setButtonText("Fichier");effectsMenuButton.setButtonText("Effets");settingsMenuButton.setButtonText(juce::String::fromUTF8(u8"Param\u00e8tres"));
          auto showPopup=[this](juce::TextButton& anchor,juce::PopupMenu menu,std::function<void(int)> callback){menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&anchor),[callback](int result){if(callback)callback(result);});};
          fileMenuButton.onClick=[this,showPopup]{juce::PopupMenu menu;menu.addItem(1,"Nouveau projet");menu.addItem(2,"Ouvrir un projet...");menu.addSeparator();menu.addItem(3,"Enregistrer");menu.addItem(4,"Enregistrer sous...");showPopup(fileMenuButton,std::move(menu),[this](int id){if(id==1)newProjectAction();else if(id==2)chooseProjectToOpen();else if(id==3)saveProjectAction();else if(id==4)chooseProjectToSave();});};
@@ -2980,7 +2979,7 @@ public:
         }
         startTimerHz(60);
     }
-    ~MainView() override {midiZonesWindow.reset();looperWindow.reset();markerEditorWindow.reset();releasePcKeys();removeKeyListener(this);cancelPreload("Fermeture du logiciel.");for(auto& window:riffWindows)window.reset();if(outputWindow)outputWindow->detachVideo();outputWindow.reset();videoView.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
+    ~MainView() override {looperWindow.reset();markerEditorWindow.reset();releasePcKeys();removeKeyListener(this);cancelPreload("Fermeture du logiciel.");for(auto& window:riffWindows)window.reset();if(outputWindow)outputWindow->detachVideo();outputWindow.reset();videoView.reset();setLookAndFeel(nullptr);if(settings)settings->saveIfNeeded();}
     void paint(juce::Graphics& g) override {
         g.fillAll(ReadableLookAndFeel::background());
         g.setColour(ReadableLookAndFeel::neon());
@@ -3082,23 +3081,29 @@ public:
         return keys.indexOfChar(ch);
     }
     void queuePcNote(int midiNote,bool on) {
-        const int index=midiNote-24;
-        if(index<0||index>=MaxNotes)return;
+        const int noteIndex=midiNote-24;
+        if(noteIndex<0||noteIndex>=MaxNotes)return;
+        const int track=juce::jlimit(0,3,state->selectedMidiVideoTrack.load());
+        const int encoded=track*MaxNotes+noteIndex;
         std::function<void()> notify;
         {
             const juce::ScopedLock sl(state->lock);
             if(on) {
-                if(index>=state->octaveCount*PitchCount)return;
-                auto& markers=state->markers[(size_t)index];
-                state->lastPlayedNote=index;
+                if(noteIndex>=state->octaveCount*PitchCount)return;
+                auto& markers=state->videoMarkers[(size_t)track][(size_t)noteIndex];
+                state->lastPlayedNote=noteIndex;
+                state->lastDetectedMidiNote.store(midiNote);
+                state->lastDetectedMidiTrack.store(track);
+                state->lastDetectedMidiIndex.store(noteIndex);
+                state->lastDetectedMidiMs.store(juce::Time::getMillisecondCounter());
                 if(markers.empty())return;
                 double chosen=markers.front(),best=std::abs(chosen-state->playhead);
                 for(double t:markers){const double d=std::abs(t-state->playhead);if(d<best){best=d;chosen=t;}}
                 state->playhead=chosen;
-                state->pendingTriggers.push_back(index);
+                state->pendingTriggers.push_back(encoded);
                 while(state->pendingTriggers.size()>128)state->pendingTriggers.pop_front();
             } else {
-                state->pendingNoteOffs.push_back(index);
+                state->pendingNoteOffs.push_back(encoded);
                 while(state->pendingNoteOffs.size()>128)state->pendingNoteOffs.pop_front();
             }
             notify=state->dispatchPlayback;
@@ -3154,7 +3159,7 @@ public:
                 octaveChoice,clipDurationChoice,preloadClipButton,preloadAllButton,unloadAllButton,
                 clearAllMarkersButton,undoMarkersButton,redoMarkersButton,compactMarkersButton,
                 preloadProgressBar,videoStatus);
-            markerEditorContent=content;content->setOpenZonesCallback([this]{openMidiZonesWindow();});
+            markerEditorContent=content;
             content->addKeyListener(this);
             markerEditorWindow=std::make_unique<MarkerEditorWindow>(ReadableLookAndFeel::background(),[this]{
                 if(videoView){
@@ -3261,7 +3266,6 @@ public:
         videoStatus.setText(juce::String::fromUTF8(u8"Marqueurs regroup\u00e9s sur les notes cons\u00e9cutives, de Do vers le haut. Les positions dans la vid\u00e9o sont conserv\u00e9es."),juce::dontSendNotification);
     }
     void openLooperWindow(){if(!looperWindow)looperWindow=std::make_unique<LooperWindow>(state);looperWindow->setVisible(true);looperWindow->toFront(true);}
-    void openMidiZonesWindow(){if(!midiZonesWindow)midiZonesWindow=std::make_unique<MidiZoneWindow>(state,*settings,[this]{refreshMarkerVideoChoices();});midiZonesWindow->setVisible(true);midiZonesWindow->toFront(true);}
     void openRiffEditor(int trackIndex) {
         const int index=juce::jlimit(0,3,trackIndex);
         if(!riffWindows[(size_t)index]) riffWindows[(size_t)index]=std::make_unique<RiffSequencerWindow>(state,index,[this]{markProjectDirty();});
@@ -3281,7 +3285,7 @@ public:
         auto projectBar=a.removeFromTop(38);
         fileMenuButton.setBounds(projectBar.removeFromLeft(112));projectBar.removeFromLeft(8);
         effectsMenuButton.setBounds(projectBar.removeFromLeft(112));projectBar.removeFromLeft(8);
-        settingsMenuButton.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(8);markerEditorButton.setBounds(projectBar.removeFromLeft(175));projectBar.removeFromLeft(8);midiZonesButton.setBounds(projectBar.removeFromLeft(105));projectBar.removeFromLeft(8);midiVideoChoice.setBounds(projectBar.removeFromLeft(160));projectBar.removeFromLeft(8);
+        settingsMenuButton.setBounds(projectBar.removeFromLeft(145));projectBar.removeFromLeft(8);markerEditorButton.setBounds(projectBar.removeFromLeft(175));projectBar.removeFromLeft(8);midiVideoChoice.setBounds(projectBar.removeFromLeft(160));projectBar.removeFromLeft(8);
         volumeLabel.setBounds(projectBar.removeFromLeft(58));volumeSlider.setBounds(projectBar.removeFromLeft(210));
         a.removeFromTop(8);
         auto top=a.removeFromTop(390);
@@ -4034,7 +4038,7 @@ private:
     juce::TextButton newProject,openProject,saveProject,saveAsProject,riffButton,effectsButton;
     std::array<std::unique_ptr<RiffSequencerWindow>,4> riffWindows;
      std::unique_ptr<juce::DocumentWindow> encodingDiagnosticWindow;
-     juce::TextButton fileMenuButton,effectsMenuButton,settingsMenuButton,markerEditorButton,midiZonesButton;
+     juce::TextButton fileMenuButton,effectsMenuButton,settingsMenuButton,markerEditorButton;
      juce::ComboBox markerVideoChoice;
      juce::Array<juce::File> markerVideoFiles;
      std::unique_ptr<MarkerEditorWindow> markerEditorWindow;
@@ -4054,7 +4058,7 @@ private:
     juce::ToggleButton reverbEnabledButton,delayEnabledButton,chorusEnabledButton,flangerEnabledButton;
     juce::ComboBox reverbStyleBox,bpmBox,divisionBox;
     juce::File currentProject;bool projectDirty=false;juce::uint32 nextAutoSaveMs=0;std::unique_ptr<juce::PropertiesFile> settings;std::unique_ptr<juce::FileChooser> chooser;std::unique_ptr<OutputWindow> outputWindow;
-    juce::TextButton videoModeButton,openVideo,addVideoTrackButton,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,clearAllMarkersButton,undoMarkersButton,redoMarkersButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,unloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;std::unique_ptr<EffectsWindow> effectsWindow;std::unique_ptr<LooperWindow> looperWindow;std::unique_ptr<MidiZoneWindow> midiZonesWindow;
+    juce::TextButton videoModeButton,openVideo,addVideoTrackButton,play,pause,stop,panicButton,addMarker,eraseMarker,autoMarkerButton,clearAllMarkersButton,undoMarkersButton,redoMarkersButton,refresh,outputButton,audioOutputButton,preloadClipButton,preloadAllButton,unloadAllButton,localMuteButton,videoReleaseButton,audioReleaseButton;juce::ComboBox noteChoice,clipDurationChoice,inputBox,outputBox,octaveChoice,detectionMode,detectionSensitivity,videoFadeDurationChoice,audioFadeDurationChoice;juce::Label inputLabel,outputLabel,videoStatus,preloadStatusLabel;juce::ProgressBar preloadProgressBar{preloadProgressValue};juce::Array<juce::MidiDeviceInfo> ins,outs;std::unique_ptr<EffectsWindow> effectsWindow;std::unique_ptr<LooperWindow> looperWindow;
 };
 
 class MainWindow final : public juce::DocumentWindow {
