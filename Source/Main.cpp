@@ -922,7 +922,7 @@ class ClipFramePlayer final : public juce::Component, private juce::Timer
             return 0.0;
         const auto elapsed = paused ? pausedElapsedMs
                                     : (juce::Time::getMillisecondCounter() - startTimeMs);
-        return clips[(size_t) activeClip].sourceStart
+        return clips[(size_t) activeTrack][(size_t) activeClip].sourceStart
              + juce::jmin(clipDuration, (double) elapsed / 1000.0);
     }
 
