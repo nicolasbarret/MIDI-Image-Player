@@ -320,8 +320,14 @@ private:
     }
     void timerCallback() override
     {
-        if ((!videoHwnd || !IsWindow(videoHwnd)) && isShowing())
-            ensureWindows();
+        // The preview component can move between the main window and the
+        // marker-editor window. Re-check the native parent while visible so
+        // LibVLC's child HWND is recreated for the new top-level peer.
+        if (isShowing())
+        {
+            if (ensureWindows())
+                positionWindows();
+        }
 
         if (pendingPlay && ensureWindows())
             play();
