@@ -2567,7 +2567,7 @@ public:
             &octaveChoice,&clipDurationChoice,&preloadClip,&preloadAll,&unloadAll,&clearAll,
             &undoMarkers,&redoMarkers,&compactMarkers,&videoStatus
         }}) addAndMakeVisible(*component);
-        addAndMakeVisible(preloadProgress);addAndMakeVisible(zonesButton);zonesButton.setButtonText("Zones MIDI");zonesButton.onClick=[this]{if(onOpenZones)onOpenZones();};
+        addAndMakeVisible(preloadProgress);
         addAndMakeVisible(detectedNoteLabel);detectedNoteLabel.setJustificationType(juce::Justification::centredLeft);detectedNoteLabel.setColour(juce::Label::backgroundColourId,juce::Colour(0xff172317));detectedNoteLabel.setColour(juce::Label::textColourId,juce::Colours::white);detectedNoteLabel.setText("MIDI : en attente d'une note",juce::dontSendNotification);startTimerHz(15);
     }
     void paint(juce::Graphics& g) override {
@@ -2581,7 +2581,6 @@ public:
     }
     void resized() override {
         auto area=getLocalBounds().reduced(16);
-        zonesButton.setBounds(getWidth()-184,8,150,30);
         area.removeFromTop(64);
         auto selector=area.removeFromTop(34);
         const int buttonWidth=juce::jmax(120,(selector.getWidth()-18)/4);
@@ -2624,7 +2623,6 @@ public:
         preloadProgress.setBounds(row3.removeFromLeft(170)); row3.removeFromLeft(8);
         videoStatus.setBounds(row3);
     }
-    void setOpenZonesCallback(std::function<void()> callback){onOpenZones=std::move(callback);}
 private:
     void timerCallback() override {const int note=state->lastDetectedMidiNote.load(),track=state->lastDetectedMidiTrack.load();const auto age=juce::Time::getMillisecondCounter()-state->lastDetectedMidiMs.load();if(note>=0&&track>=0&&age<1800){static const juce::Colour colours[]={juce::Colour(0xffff5555),juce::Colour(0xff5599ff),juce::Colour(0xff55dd77),juce::Colour(0xffffaa44)};detectedNoteLabel.setText("NOTE DÉTECTÉE : "+midiKeyName(note)+"   |   VIDÉO "+juce::String(track+1),juce::dontSendNotification);detectedNoteLabel.setColour(juce::Label::textColourId,colours[juce::jlimit(0,3,track)].brighter(.35f));}else detectedNoteLabel.setText("MIDI : en attente d'une note",juce::dontSendNotification);}
     std::shared_ptr<VideoState> state;juce::Label detectedNoteLabel;
@@ -2637,7 +2635,7 @@ private:
     juce::Component& noteChoice; juce::Component& octaveChoice; juce::Component& clipDurationChoice;
     juce::Component& preloadClip; juce::Component& preloadAll; juce::Component& unloadAll;
     juce::Component& clearAll; juce::Component& undoMarkers; juce::Component& redoMarkers; juce::Component& compactMarkers;
-    juce::Component& preloadProgress; juce::Component& videoStatus;juce::TextButton zonesButton;std::function<void()> onOpenZones;
+    juce::Component& preloadProgress; juce::Component& videoStatus;
 };
 
 class MarkerEditorWindow final : public juce::DocumentWindow {
@@ -3276,8 +3274,7 @@ public:
         int count=1; { const juce::ScopedLock sl(state->lock); count=state->octaveCount; }
         noteChoice.clear(juce::dontSendNotification);
         const int selectedTrack=juce::jlimit(0,3,state->selectedMidiVideoTrack.load());
-        const int zoneStart=state->videoZoneStart[(size_t)selectedTrack].load();
-        for(int i=0;i<count*PitchCount;++i) noteChoice.addItem(midiKeyName(zoneStart+i),i+1);
+        for(int i=0;i<count*PitchCount;++i) noteChoice.addItem(noteLabel(i),i+1);
         noteChoice.setSelectedId(juce::jlimit(1,count*PitchCount,previous>0?previous:1),juce::dontSendNotification);
     }
     void resized() override {
